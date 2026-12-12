@@ -51,7 +51,8 @@ pub fn install_package(_pkg: &Path, _check: &dyn Fn(&Path) -> bool) -> PResult<I
 
 /// Installer kind this build updates with (asset name suffix).
 pub fn package_kind() -> Option<&'static str> {
-    Some("msi")
+    // The standalone console has no trusted helper to start. Offer the page in that case.
+    installed_helper_exe().ok().map(|_| "msi")
 }
 
 

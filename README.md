@@ -1,6 +1,6 @@
-# Shield 3.1.0
+# Shield 3.1.1
 
-[한국어](#한국어) · [English](#english)
+[한국어](#한국어) · [English](#english) · [GitHub Releases](https://github.com/min123dy/Shield_Project/releases/latest)
 
 ---
 
@@ -14,6 +14,22 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 > 사용자 ID·백업 공개키는 빌드나 서명 검증의 필수 조건이 아닙니다. 주 키에 서명 권한이 있으면 주 키로 직접 서명할
 > 수 있습니다. 전용 서명 부키와 오프라인 백업 키는 보안 운영을 위한 권장 사항입니다. 서명된 태그 릴리스에는
 > 내장 공개키와 일치하는 서명 가능한 비밀키가 여전히 필요합니다. 자세한 내용은 `docs/07_서명키_교체.txt`를 참고하세요.
+
+### 3.1.1에서 업데이트하기
+
+`shield update --check` 또는 **설정 → 업데이트 → 지금 확인**으로 새 버전을 확인하세요.
+기본 설정은 끔입니다. 설치된 MSI나 deb에서 `shield update`를 실행하면 다운로드와 설치 전에 각각 확인합니다.
+포터블 exe와 단독 콘솔에서는 새 버전의 릴리스 페이지를 안내합니다.
+
+| 증상 | 확인할 내용 |
+|---|---|
+| `UnknownIssuer` | 3.1.1은 운영체제의 인증서 신뢰 설정을 사용합니다. 시스템 시각과 HTTPS 검사 제품의 루트 인증서를 확인하세요. WSL은 Windows와 인증서 저장소가 다릅니다. |
+| 3.0.0에서 3.1.0 서명 거부 | 기존 프로그램에 새 서명 부키가 없습니다. 신뢰할 수 있는 경로로 공개키 지문을 대조하고 서명된 설치 파일을 직접 검증한 뒤 한 번 수동 설치하세요. |
+| 다운로드 버튼이 없음 | 현재 설치 형태와 아키텍처에 맞는 패키지, 서명, v2 매니페스트가 모두 있는지 확인하세요. |
+
+이 저장소의 소스 버전과 최신 공개 릴리스 버전은 다를 수 있습니다. 아래 파일명은 3.1.1 빌드 예시입니다.
+실제 배포 파일은 [릴리스 목록](https://github.com/min123dy/Shield_Project/releases)에서 확인하세요.
+자세한 내용은 [수정 기록](docs/06_3.1.1_수정_기록.txt)과 [보안 점검](docs/09_보안_분석_보고서.txt)에 있습니다.
 
 ### 3.1.0 최종에서 바뀐 것
 
@@ -54,9 +70,9 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 
 ### 설치
 
-- Windows: `Shield_v3.1.0_x64.msi` (창 프로그램 + PATH에 `shield`), 또는 `Shield_v3.1.0_x64_portable.exe`,
-  `shield-console_v3.1.0_windows_x64.exe`
-- Linux: `sudo apt install ./shield_v3.1.0_amd64.deb`, 또는 `Shield_v3.1.0_x86_64.AppImage`, `shield-console_v3.1.0_linux_x64`
+- Windows: `Shield_v3.1.1_x64.msi` (창 프로그램 + PATH에 `shield`), 또는 `Shield_v3.1.1_x64_portable.exe`,
+  `shield-console_v3.1.1_windows_x64.exe`
+- Linux: `sudo apt install ./shield_v3.1.1_amd64.deb`, 또는 `Shield_v3.1.1_x86_64.AppImage`, `shield-console_v3.1.1_linux_x64`
 - 받은 파일은 `.sig`로 검증하세요: `gpg --verify <파일>.sig <파일>` 또는 `shield verify <파일> <파일>.sig --key <공개키.asc>`
 
 ### 빠른 사용
@@ -73,8 +89,8 @@ shield help                                    전체 도움말과 종료 코드
 ### 빌드
 
 ```text
-Windows: .\build.ps1 -RepoUrl https://github.com/<owner>/<repo> -NoSign
-Linux:   ./build.sh --repo https://github.com/<owner>/<repo> --no-sign
+Windows: .\build.ps1 -RepoUrl https://github.com/min123dy/Shield_Project -NoSign
+Linux:   bash build.sh --repo https://github.com/min123dy/Shield_Project --no-sign
 ```
 
 입력: 저장소 URL, 내장할 공개키 `.asc`(기본 `keys/release_key.asc`), 서명 여부, 변형. 서명 개인키는 저장소에 넣지 않고,
@@ -132,6 +148,22 @@ files. There is a windowed program (`shield-gui`) and a command-line program (`s
 > operational hardening, not mandatory gates. A signed tag release still needs a signing-capable secret key matching
 > the embedded public key. See `docs/en/07_key_rotation.txt`.
 
+### Updates in 3.1.1
+
+Run `shield update --check` or open **Settings → Updates → Check now**. Automatic checks are off by default.
+The installed MSI and deb versions ask before downloading and installing via `shield update`.
+Standalone consoles and portable Windows builds offer the release page.
+
+| Symptom | What to check |
+|---|---|
+| `UnknownIssuer` | The updater uses platform trust. Check the clock and any approved HTTPS inspection root. WSL has its own certificate store. |
+| 3.0.0 rejects the 3.1.0 signature | The old binary lacks the signing subkey. Check the public key fingerprint independently, verify a signed package and install it manually once. |
+| No download button | The release needs a matching installer, a v2 manifest and both signatures for the architecture and installation type. |
+
+The filenames below illustrate a 3.1.1 build. See [published releases](https://github.com/min123dy/Shield_Project/releases)
+for available downloads, [changes](docs/en/06_changes_3.1.1.txt) for migration and the
+[security report](docs/en/09_security_report.txt) for scope and limitations.
+
 ### Changed in 3.1.0 final
 
 - **Secure delete**: overwrite and then delete files and folders (GUI tab, `shield wipe`, context menu "Secure delete
@@ -178,9 +210,9 @@ Keys are wiped after each task and the password is asked for every task. 3.0 ope
 
 ### Install
 
-- Windows: `Shield_v3.1.0_x64.msi` (windows + `shield` on PATH), or `Shield_v3.1.0_x64_portable.exe`,
-  `shield-console_v3.1.0_windows_x64.exe`
-- Linux: `sudo apt install ./shield_v3.1.0_amd64.deb`, or `Shield_v3.1.0_x86_64.AppImage`, `shield-console_v3.1.0_linux_x64`
+- Windows: `Shield_v3.1.1_x64.msi` (windows + `shield` on PATH), or `Shield_v3.1.1_x64_portable.exe`,
+  `shield-console_v3.1.1_windows_x64.exe`
+- Linux: `sudo apt install ./shield_v3.1.1_amd64.deb`, or `Shield_v3.1.1_x86_64.AppImage`, `shield-console_v3.1.1_linux_x64`
 - Verify downloads with the `.sig`: `gpg --verify <file>.sig <file>` or `shield verify <file> <file>.sig --key <key.asc>`
 
 ### Quick use
@@ -197,8 +229,8 @@ shield help                                     full help and exit codes
 ### Build
 
 ```text
-Windows: .\build.ps1 -RepoUrl https://github.com/<owner>/<repo> -NoSign
-Linux:   ./build.sh --repo https://github.com/<owner>/<repo> --no-sign
+Windows: .\build.ps1 -RepoUrl https://github.com/min123dy/Shield_Project -NoSign
+Linux:   bash build.sh --repo https://github.com/min123dy/Shield_Project --no-sign
 ```
 
 Inputs: repository URL, the public key `.asc` to embed (default `keys/release_key.asc`), signing yes/no, variants. The

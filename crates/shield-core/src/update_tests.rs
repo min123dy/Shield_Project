@@ -8,6 +8,69 @@ const V: Version = Version(3, 0, 0);
 /// A time inside the validity window of the v2 fixtures (issued 1790000000, 365 days).
 const NOW: i64 = 1_790_000_000 + 3600;
 
+#[test]
+fn platform_trust_requires_valid_https_and_bounded_reads() {
+    let agent = agent();
+    let config = agent.config();
+    assert!(config.https_only());
+    assert!(matches!(config.tls_config().root_certs(), ureq::tls::RootCerts::PlatformVerifier));
+    assert!(!config.tls_config().disable_verification());
+    assert_eq!(config.max_redirects(), 5);
+    assert!(config.timeout_per_read().is_some());
+    assert_eq!(fetch_small("https://invalid.invalid/", &|| true).unwrap_err(), msg("upd.cancelled"));
+    assert!(network_error(ureq::Error::StatusCode(429)).contains("429"));
+}
+
+#[test]
+fn cleanup_preserves_other_downloads_and_unrelated_files() {
+    let d = tdir();
+    let active = d.join("dl-0123456789abcdef01234567");
+    let unrelated = d.join("dl-personal");
+    for p in [&active, &unrelated] {
+        crate::sysinfo::create_private_dir(p).unwrap();
+    }
+    cleanup_old(&d, Duration::from_secs(86400));
+    assert!(active.exists() && unrelated.exists());
+    cleanup_old(&d, Duration::ZERO);
+    assert!(!active.exists() && unrelated.exists());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn one_primary_key_per_release_allows_different_subkeys() {
+    let sig = Verified { fingerprint: "A".repeat(40), signer: "B".repeat(40), created: None, key_index: 0 };
+    let mut package = sig.clone();
+    package.signer = "C".repeat(40);
+    assert!(same_release_key(&sig, package.clone()).is_ok());
+    package.fingerprint = "D".repeat(40);
+    assert!(same_release_key(&sig, package).is_err());
+}
+
+/// Opt-in network smoke test. Exercise the actual transport, streaming download,
+/// update policy and helper re-verification without invoking any installer, elevating
+/// privileges or touching the user's rollback state. Only the starting version is simulated.
+#[test]
+#[ignore = "requires GitHub, an embedded repository/key and a current signed release"]
+fn live_signed_update() {
+    let kind = if std::env::consts::OS == "windows" { "msi" } else { "deb" };
+    let Check::Available(release) = check_for(V, Some(kind)).unwrap() else { panic!("expected an update after {V}") };
+    let state = tdir();
+    let seen = state.join("seen");
+    let download = download_for(&release, &|_, _| {}, &|| false, V, Some(&seen)).unwrap();
+    assert_eq!(download.kind, kind);
+    assert!(crate::manifest2::load_seen(&seen).release_id > 0);
+    let args: Vec<_> = args_of(&download.files);
+    let files = parse_helper_args(&args).unwrap();
+    let copies = copy_inputs(&files, &state, kind).unwrap();
+    let verified = verify_copies(&copies, crate::buildinfo::release_keys(), V, kind, crate::manifest2::now()).unwrap();
+    assert_eq!(download.signer, verified);
+    println!("Verified {} and its private copy with {}", copies.pkg_name, verified.fingerprint);
+    let dir = download.dir.clone();
+    drop(download);
+    assert!(!dir.exists());
+    std::fs::remove_dir_all(state).unwrap();
+}
+
 fn api(tag: &str, assets: &[&str], draft: bool, pre: bool) -> String {
     let list: Vec<String> = assets
         .iter()
@@ -80,6 +143,19 @@ fn assets_from_elsewhere_are_ignored() {
     let j = api("v3.0.1", &[], false, false).replace("https://github.com/raven/shield/releases/tag/v3.0.1", "https://evil.example/x");
     let Check::Available(r) = evaluate(&j, "raven", "shield", V, Some("msi")).unwrap() else { panic!() };
     assert!(r.page.starts_with("https://github.com/raven/shield/releases/"), "page link stays on the repository");
+}
+
+#[test]
+fn canonical_repo_casing_does_not_hide_exact_assets() {
+    if std::env::consts::ARCH != "x86_64" {
+        return;
+    }
+    let j = api("v3.0.1", &NAMES, false, false);
+    for (input, expected) in [(&j, true), (&j.replace("download/v3", "download/V3"), false)] {
+        let Check::Available(r) = evaluate(input, "Raven", "Shield", V, Some("msi")).unwrap() else { panic!() };
+        assert_eq!(r.files.is_some(), expected);
+        assert_eq!(r.page, "https://github.com/Raven/Shield/releases/tag/v3.0.1");
+    }
 }
 
 #[test]

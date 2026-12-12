@@ -1,0 +1,42 @@
+SHIELD 3.1.1 update fixes
+=========================
+2026-12-13 · Windows x64 / Ubuntu 24.04 x86_64 (WSL 1)
+
+1. Reproduction
+---------------
+The installed Windows 3.1.0 program and both 3.0.0 and 3.1.0 consoles on both systems
+failed against GitHub with UnknownIssuer. Avast inspected HTTPS on this machine and
+issued a replacement certificate. Windows trusted its root. The embedded list and
+Ubuntu did not. Shield now uses the rustls platform verifier and still requires HTTPS,
+valid host names, valid certificates and OpenPGP signatures. The WSL test used
+SSL_CERT_FILE for that process only, combining Ubuntu's default CA bundle with the
+public root already trusted by Windows. No system trust settings were changed.
+
+Fresh XDG_RUNTIME_DIR and XDG_CACHE_HOME paths both reproduced missing parents on
+Linux. Shield now creates its private shield-update directory under an existing runtime,
+cache or temporary folder. Links and directories controlled by others are refused.
+On Windows a standalone console without an installed helper offers the release page.
+
+2. Moving from earlier builds
+-----------------------------
+On both systems, shield verify returned 4 for the 3.1.0 v1 manifest with 3.0.0 and 0
+with 3.1.0. The older binary lacks the new signing subkey. A source change cannot
+update an installed binary's trust anchors. Users of 3.0.0 and anyone encountering
+the certificate error on 3.1.0 should verify and install a signed package manually once.
+Check the primary fingerprint 635C 27AE 6BE9 6B0B 014B 1BD4 5F36 E859 33DD 9A42
+through a trusted channel. The manifest and installer must now be signed under the
+same primary key. Different subkeys of that key are allowed. Never ignore a failed
+signature or automatically trust a key downloaded alongside a package.
+
+3. Verification and storage
+---------------------------
+Repository and owner casing may differ. Asset names and tags must match exactly.
+Cancellation covers metadata downloads and response reads have deadlines. Shield hashes
+the bytes it verifies again and separately checks the helper's copies. A second window
+no longer removes a current download. AppImage replacement preserves existing .new files.
+The container format, password rules and downgrade protection are unchanged.
+Git preserves the build.sh executable bit and Linux script LF endings. Run bash build.sh
+if a ZIP extraction loses the executable bit. The deb now recommends pkexec.
+Windows packaging previously failed while walking protected directories inside target.
+Both source ZIP builders now prune output and tool directories and skip file links.
+The Linux script creates target even when a fresh checkout uses an external --bin-dir.

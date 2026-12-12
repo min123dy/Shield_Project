@@ -1,0 +1,4 @@
+# A checkout on Windows can also be built from WSL.
+/build.sh text eol=lf
+/installer/linux/** text eol=lf
+/crates/shield-cli/snapshots/*.txt text eol=lf

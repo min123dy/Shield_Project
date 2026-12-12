@@ -1,3 +1,33 @@
+SHIELD 3.1.1 test and security review
+=====================================
+2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+Final Cargo.lock
+  cargo test --workspace --release --locked
+    Windows 345 passed, 0 failed, 3 ignored by default
+    Linux   348 passed, 0 failed, 2 ignored by default
+  The opt-in live_signed_update passed separately on each OS. Other ignored entries
+  generate cross-OS fixtures or serve as the Windows child process test entry point.
+  Both passed cargo clippy --workspace --release --locked --all-targets -- -D warnings.
+  Linux Nautilus integration scripts passed 47 tests.
+  cargo audit --deny warnings and cargo deny --locked check advisories bans sources licenses
+  passed with repository exceptions. See 09_security_report.txt for four outstanding advisories
+  and five maintenance notices before applying exceptions.
+
+Initial Windows sandbox restrictions affected WMI, ACLs, links and temporary journal writes.
+The full suite was rerun with normal user permissions and isolated settings and temporary files.
+The final build includes six replacements for yanked versions and a compatible font parser.
+
+Update scope
+  Reproduced certificate errors with released 3.0.0 and 3.1.0 consoles and the installed 3.1.0
+  Windows program. See 06_changes_3.1.1.txt for the separate v1 signature compatibility test.
+  live_signed_update used the new code with only the starting version simulated as 3.0.0.
+  The real latest v3.1.0 API response, MSI or deb, v2 manifest and both signatures were used.
+  Checks covered version, validity, history, hashes, signatures and separate copies for the
+  installer. Rollback history was isolated. Only WSL used a temporary CA bundle.
+  No real UAC or pkexec authorization, system installation, restart, ARM64 run, tag publication
+  or private-key signing was performed.
+
 SHIELD 3.1.0 - Test and security audit record
 ============================================
 한국어: docs\05_테스트_및_점검_기록.txt. The 2.x record: docs\history\05_테스트_및_수정_기록_2.x.txt (Korean)

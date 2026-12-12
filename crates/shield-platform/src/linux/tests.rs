@@ -8,6 +8,29 @@ fn dir() -> PathBuf {
 }
 
 #[test]
+fn update_download_parent_exists_on_first_use() {
+    assert!(OS.temp_dir().is_dir());
+}
+
+#[test]
+fn appimage_replacement_only_removes_its_own_temporary_file() {
+    let d = dir();
+    let (new, old, other) = (d.join("update"), d.join("Shield.AppImage"), d.join(".Shield.AppImage.new"));
+    sfs::write(&old, b"old").unwrap();
+    sfs::write(&new, b"new").unwrap();
+    sfs::write(&other, b"busy").unwrap();
+    assert!(install::replace_appimage(&new, &old, &|_| true).is_err());
+    assert_eq!(sfs::read(&other).unwrap(), b"busy");
+    sfs::remove_file(&other).unwrap();
+    assert!(install::replace_appimage(&new, &old, &|_| false).is_err());
+    assert_eq!(sfs::read(&old).unwrap(), b"old");
+    assert!(!other.exists());
+    install::replace_appimage(&new, &old, &|p| sfs::metadata(p).unwrap().len() == 3).unwrap();
+    assert_eq!(sfs::read(&old).unwrap(), b"new");
+    sfs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn private_objects_are_owner_only() {
     let d = dir();
     let p = d.join("priv");

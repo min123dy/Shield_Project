@@ -1,3 +1,45 @@
+SHIELD 3.1.1 security review · 2026-12-13
+=========================================
+Scope
+-----
+The review focused on the updater, build configuration, signature checks, helpers and OS file handling.
+Tests across the four crates also cover authenticated containers, extraction paths and size bounds,
+settings protection, secret handling and file operations. This internal review cannot rule out all flaws.
+Privileged installation still needs manual testing. The 3.1.0 report below records historical results.
+
+Changes
+-------
+The rustls platform verifier checks server certificates. HTTPS, hostname verification, response limits,
+embedded OpenPGP keys, signed v2 manifests, SHA-256, freshness and rollback checks remain in force.
+OS trust administrators can affect TLS. Shield never imports a downloaded key automatically. Package
+and manifest signatures now require the same primary key. Shield hashes both the streamed data and
+the bytes checked against the signature. The privileged helper verifies its separate copies.
+Per-user rollback history remains user-writable and separate from machine history.
+Window startup preserves current downloads and AppImage replacement preserves existing .new files.
+Free space, concurrent use, permissions and the OS authentication agent can still affect installation.
+
+Dependency findings
+-------------------
+cargo-audit 0.23.0 with RustSec advisory-db 9af89d8 (2026-12-11) checked 584 locked packages.
+Before applying exceptions, advisories dropped from eight to four and unmaintained notices from six to five.
+serde_json 1.0.157 addresses RUSTSEC-2026-0649, 0650 and 0659. url 2.5.9 addresses RUSTSEC-2026-0592.
+Disabling unused WMI datetime support removed chrono. Replaced yanked versions of ecdsa, owned_ttf_parser,
+pin-project-lite, serde, serde_core and serde_derive and updated ab_glyph for compatibility.
+
+Remaining findings
+  RUSTSEC-2023-0071 (rsa 0.9.10) and RUSTSEC-2026-0387 (crypto-bigint 0.5.5) come through pgp 0.21.
+    Shield uses these for public-key verification. It does no private-key decryption or signing with them.
+    Revisit when the upstream library supports patched versions.
+  RUSTSEC-2026-0620 concerns an AVX-512 path that requires nightly in curve25519-dalek 4.1.3.
+    The pinned compiler is stable 1.99.1. Reassess before switching channels or library versions.
+  RUSTSEC-2026-0257 concerns webbrowser 0.8.15 through egui-winit. Tests check that each window drops
+    egui URL requests before the frame ends. Shield opens its own links through platform APIs.
+  Maintenance notices cover paste, ttf-parser, zbus_names, zvariant and zvariant_derive.
+
+Recheck the .cargo/audit.toml and deny.toml exceptions by 2027-05-10. Passing cargo audit --deny warnings
+with these exceptions leaves the findings above outstanding.
+References https://rustsec.org/ and https://rustsec.org/advisories/RUSTSEC-2026-0620.html
+
 SHIELD 3.1.0 final - Security analysis report
 ============================================
 한국어: docs\09_보안_분석_보고서.txt

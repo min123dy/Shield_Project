@@ -94,8 +94,9 @@ impl Platform for LinuxOs {
         config_base(std::env::var_os("XDG_CONFIG_HOME"), dirs::home_dir()).map(|d| d.join("shield"))
     }
     fn temp_dir(&self) -> PathBuf {
-        // small temporary files (update downloads): RAM-backed runtime folder when available
-        runtime_dir().map(|d| d.join("shield")).or_else(|| dirs::cache_dir().map(|c| c.join("shield").join("tmp"))).unwrap_or_else(std::env::temp_dir)
+        // The caller creates its own private child with mkdir, not mkdir -p. Its parent
+        // must already exist, even on the very first run after login.
+        runtime_dir().or_else(|| dirs::cache_dir().filter(|p| fs::is_private_dir(p))).unwrap_or_else(std::env::temp_dir)
     }
     fn integration_register(&self, exe: &Path) -> PResult<Vec<PathBuf>> {
         shell::register(exe)

@@ -81,7 +81,6 @@ pub fn update(cx: &mut Ctx) -> R {
     })?;
     cx.o.info(&tf("upd.verified", &[&d.version, &d.signer.fingerprint]));
     if !cx.o.confirm(&[t("upd.install_note").into()], &tf("upd.ask_install", &[&d.version]))? {
-        let _ = std::fs::remove_dir_all(&d.dir);
         return Err(t("upd.cancelled").into());
     }
     match update::install(d)? {

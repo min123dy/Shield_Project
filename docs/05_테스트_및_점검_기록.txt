@@ -1,3 +1,31 @@
+SHIELD 3.1.1 테스트 및 보안 점검 기록
+=====================================
+2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+English version in docs/en/05_test_and_audit.txt
+
+최종 Cargo.lock 기준 결과
+  cargo test --workspace --release --locked
+    Windows 345개 통과, 실패 0, 기본 제외 3개
+    Linux   348개 통과, 실패 0, 기본 제외 2개
+  양쪽에서 기본 제외한 live_signed_update를 별도 실행해 각 1개 추가 통과
+  나머지 제외 항목은 OS 간 테스트 자료 생성용과 Windows 하위 프로세스용 진입점입니다.
+  양쪽 cargo clippy --workspace --release --locked --all-targets -- -D warnings 통과
+  Linux Nautilus 스크립트 테스트 47개 통과
+  cargo audit --deny warnings 및 cargo deny --locked check advisories bans sources licenses 통과
+  두 검사 모두 저장소 예외 적용 결과입니다. 예외 전 권고 4건과 유지보수 알림 5건은 09 문서를 보세요.
+
+Windows의 초기 제한 환경에서는 WMI, ACL, 링크와 임시 기록 파일 관련 테스트가 거부되었습니다.
+사용자 설정과 임시 폴더를 격리하고 일반 사용자 권한으로 전체 테스트를 다시 실행했습니다.
+최종 빌드는 철회된 의존성 여섯 개와 폰트 파서 호환성 수정을 반영합니다.
+
+업데이트 확인 및 범위
+  배포본 3.0.0·3.1.0과 Windows 설치본 3.1.0에서 실제 GitHub 확인 시 인증서 오류를 재현했습니다.
+  양쪽 배포본으로 v3.1.0의 v1 매니페스트 서명을 검증한 결과는 06_3.1.1_수정_기록.txt에 있습니다.
+  live_signed_update는 새 코드에서 시작 버전만 3.0.0으로 설정하고 실제 최신 v3.1.0 응답을 사용했습니다.
+  MSI·deb, 패키지 서명, v2 매니페스트와 서명을 받고 버전·기간·이력·해시·서명과 설치용 사본을
+  확인했습니다. 계정의 기존 롤백 이력은 건드리지 않았습니다. WSL에서만 임시 CA 묶음을 지정했습니다.
+  실제 UAC·pkexec 승인, 시스템 설치, 설치 후 재시작, ARM64, 새 태그 게시와 개인키 서명은 시험 범위 밖입니다.
+
 SHIELD 3.1.0 - 테스트 및 보안 점검 기록
 =====================================
 English: docs\en\05_test_and_audit.txt. 2.x의 기록: docs\history\05_테스트_및_수정_기록_2.x.txt

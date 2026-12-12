@@ -134,6 +134,8 @@ export SHIELD_REPO_URL="$repo" SHIELD_PUBKEY_PATH="$pubkey"
 # rustflags of .cargo/config.toml (same as build.ps1).
 toml_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 remap_config="$ROOT/target/remap-paths.toml"
+# CI stages may use a bin directory outside a fresh checkout.
+mkdir -p "$ROOT/target"
 if in_stage build && ! command -v cargo >/dev/null; then
     # rustup installs into ~/.cargo/bin, which a non-login shell may not have on PATH yet
     if [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/cargo" ]; then
@@ -252,7 +254,7 @@ Section: utils
 Priority: optional
 Architecture: $deb_arch
 Depends: libc6, libgtk-3-0, libxkbcommon0, libgl1
-Recommends: util-linux
+Recommends: util-linux, pkexec | policykit-1
 Installed-Size: $size
 Maintainer: Shield <noreply@invalid>
 Homepage: ${repo:-https://github.com}
@@ -288,7 +290,13 @@ EOF
         cp installer/linux/shield.desktop "$a/shield.desktop"
         cp "$bindir/icons/256x256/apps/shield.png" "$a/shield.png"
         out="$dist/Shield_v${version}_${native}.AppImage"
-        ARCH=$native "$tool" --no-appstream "$a" "$out" >/dev/null
+        # A pre-verified runtime lets distributors build without fetching code during packaging.
+        runtime_args=()
+        if [ -n "${APPIMAGE_RUNTIME_FILE:-}" ]; then
+            [ -f "$APPIMAGE_RUNTIME_FILE" ] || die "missing APPIMAGE_RUNTIME_FILE"
+            runtime_args=(--runtime-file "$APPIMAGE_RUNTIME_FILE")
+        fi
+        ARCH=$native "$tool" --no-appstream "${runtime_args[@]}" "$a" "$out" >/dev/null
         chmod 0755 "$out"
         packages+=("$out")
     fi
@@ -340,18 +348,17 @@ if has zip; then
     python3 - "$ROOT" "$out" <<'EOF'
 import os, re, sys, zipfile
 root, out = sys.argv[1], sys.argv[2]
-skip_dirs = {'target', 'dist', '.git', '.vs', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '_unused'}
-deep_skip = {'.git', '.vs', '.idea', '.vscode', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', 'target'}
+skip_dirs = {'target', 'dist', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '_unused', '.codex', '.agents', '.aws', '.ssh'}
 skip_ext = {'.msi', '.wixpdb', '.sig', '.gpg', '.kbx', '.key', '.pem', '.pfx', '.p12', '.zip', '.shd', '.tmp', '.part', '.asc'}
 n = 0
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for d, dirs, files in os.walk(root):
         rel_d = os.path.relpath(d, root)
-        if rel_d == '.':
-            dirs[:] = [x for x in dirs if x not in skip_dirs and not x.startswith('dist_old_')]
-        # 3.1.0 #8: tool and editor state never goes into the source zip, at any depth
-        dirs[:] = [x for x in dirs if x not in deep_skip]
+        dirs[:] = [x for x in dirs if x not in skip_dirs and not x.startswith('dist_old_')]
         for f in files:
+            path = os.path.join(d, f)
+            if f in skip_dirs or os.path.islink(path) or not os.path.isfile(path):
+                continue
             rel = os.path.normpath(os.path.join(rel_d, f)).replace(os.sep, '/')
             fixture = rel.startswith('crates/shield-core/tests/fixtures/')
             pubkey = rel.startswith('keys/') and rel.endswith('.asc') and rel.count('/') == 1
@@ -359,7 +366,8 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
                 continue
             if os.path.splitext(f)[1].lower() in skip_ext and not (fixture or pubkey):
                 continue
-            data = open(os.path.join(d, f), 'rb').read()
+            with open(path, 'rb') as source:
+                data = source.read()
             if re.search(rb'(?m)^-----BEGIN [A-Z0-9 ]*(PRIVATE|SECRET) KEY( BLOCK)?-----', data):
                 sys.exit('refusing to pack a private key: ' + rel)
             z.writestr(rel, data)

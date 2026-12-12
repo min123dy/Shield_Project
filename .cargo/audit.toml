@@ -7,12 +7,16 @@
 ignore = [
     # rsa 0.9 (Marvin attack) and crypto-bigint 0.5 (timing): only reached through `pgp` for
     # verifying release signatures with a PUBLIC key. The advisories concern secret-key
-    # operations (decrypt / sign), which Shield does not perform. No fixed rsa release exists.
+    # operations (decrypt / sign), which Shield does not perform. rsa 0.10 requires a pgp upgrade.
     "RUSTSEC-2023-0071", # review-by 2027-05-10
     # crypto-bigint: the lock file has two versions. 0.7.10 (bp256/bp384 -> elliptic-curve 0.14)
     # is in the patched range (>= 0.7.6). 0.5.5 (pgp 0.21 -> cx448, elliptic-curve 0.13) is not,
     # and cannot be raised without a pgp release that leaves 0.5. This entry is for 0.5.5.
     "RUSTSEC-2026-0387", # review-by 2027-05-10
+    # pgp uses curve25519-dalek 4.1.3. In this version only nightly builds can select
+    # the affected AVX-512 code. Both CI and release builds pin stable Rust 1.99.1.
+    # Reassess before changing compiler channels or the dalek major version.
+    "RUSTSEC-2026-0620", # review-by 2027-05-10
     # webbrowser 0.8 (BROWSER argument injection, Unix): pulled in by egui-winit 0.27's always-on
     # "links" feature. shield-gui drops every egui open_url request at the end of each frame
     # (shell::end_frame; tests: links_never_reach_the_webbrowser_crate, and

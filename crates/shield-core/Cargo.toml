@@ -30,8 +30,8 @@ pgp = { version = "0.21", default-features = false }
 bp256 = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic", "std"] }
 bp384 = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic", "std"] }
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm", "std"] }
-# updates: HTTPS only (rustls + Mozilla roots), JSON of the GitHub API, SHA-256 of the manifest
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Updates use the platform verifier with rustls, including the OS trust store.
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 serde_json = "1"
 sha2 = "0.10"
 

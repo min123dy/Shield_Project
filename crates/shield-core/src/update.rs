@@ -2,11 +2,11 @@
 //!
 //! * Off by default; "check" only asks GitHub for the latest release; installing always needs the
 //!   user's confirmation. Offline or any network error: the caller stays silent.
-//! * HTTPS only (`https_only`, redirects included), certificates validated by rustls against the
-//!   Mozilla roots (webpki-roots). No cookies, no tokens, a fixed User-Agent without version or
+//! * HTTPS only (`https_only`, redirects included), certificates validated by rustls with the
+//!   platform verifier. No cookies, no tokens, a fixed User-Agent without version or
 //!   system details, no query parameters: nothing identifies the user or the installation.
 //! * A release offers, per platform, the installer plus `<installer>.sig`, and a manifest
-//!   `Shield_v<V>_release.txt` plus `.sig` that lists version and SHA-256 of every installer.
+//!   `Shield_v<V>_release_v2.txt` plus `.sig` that lists version and SHA-256 of every installer.
 //!   Both signatures must be good signatures by the embedded release key. The version that counts
 //!   is the one inside the signed manifest (a tag alone could re-label an old signed installer),
 //!   it must equal the tag and be strictly newer than the running version: no downgrades, no
@@ -122,14 +122,14 @@ pub fn evaluate(json: &str, owner: &str, repo: &str, current: Version, kind: Opt
         return Ok(Check::UpToDate(current));
     }
     let base = format!("https://github.com/{owner}/{repo}/releases/");
-    let page = v["html_url"].as_str().filter(|u| u.starts_with(&base) && !u.contains(['?', '#', '\\', ' ', '"'])).map(str::to_string).unwrap_or_else(|| format!("{base}tag/{tag}"));
-    let dl = format!("{base}download/{tag}/");
+    let page = format!("{base}tag/{tag}");
     let assets = v["assets"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let find = |name: &str| -> Option<Asset> {
         let a = assets.iter().find(|a| a["name"].as_str() == Some(name))?;
         let url = a["browser_download_url"].as_str()?;
-        // the download must come from this repository's release, under the expected name
-        (url == format!("{dl}{name}")).then(|| Asset { name: name.to_string(), url: url.to_string(), size: a["size"].as_u64().unwrap_or(0) })
+        // Owner/repo casing may be canonicalized by GitHub. Keep tag and file case exact.
+        let prefix = url.strip_suffix(&format!("download/{tag}/{name}"))?;
+        prefix.eq_ignore_ascii_case(&base).then(|| Asset { name: name.to_string(), url: url.to_string(), size: a["size"].as_u64().unwrap_or(0) })
     };
     let files = kind.and_then(|k| package_name(ver, k)).and_then(|p| {
         let m = manifest2_name(ver);
@@ -168,19 +168,36 @@ pub fn parse_manifest(text: &str, file: &str) -> Result<(Version, [u8; 32]), Str
 }
 
 fn agent() -> ureq::Agent {
+    use ureq::tls::{RootCerts, TlsConfig};
     ureq::Agent::config_builder()
         .https_only(true)
+        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
         .user_agent(USER_AGENT)
         .max_redirects(5)
+        .timeout_global(Some(Duration::from_secs(15 * 60)))
+        .timeout_per_read(Some(Duration::from_secs(30)))
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(20)))
         .build()
         .into()
 }
 
+fn network_error(error: ureq::Error) -> String {
+    let detail = error.to_string();
+    match error {
+        ureq::Error::StatusCode(403 | 429) => msgf("upd.http_denied", detail),
+        ureq::Error::StatusCode(404) => msgf("upd.not_found", detail),
+        _ if detail.contains("UnknownIssuer") || detail.to_ascii_lowercase().contains("certificate") => msgf("upd.certificate", detail),
+        _ => msgf("upd.offline", detail),
+    }
+}
+
 /// Streams `url` into `out` (at most `max` bytes). `progress(done)`; `cancel()` stops.
 fn fetch(url: &str, max: u64, out: &mut dyn Write, progress: &dyn Fn(u64), cancel: &dyn Fn() -> bool) -> Result<u64, String> {
-    let mut r = agent().get(url).header("Accept", "application/octet-stream").call().map_err(|x| msgf("upd.offline", x))?;
+    if cancel() {
+        return Err(msg("upd.cancelled"));
+    }
+    let mut r = agent().get(url).header("Accept", "application/octet-stream").call().map_err(network_error)?;
     let mut body = r.body_mut().with_config().limit(max + 1).reader();
     let mut buf = vec![0u8; 64 * 1024];
     let mut n = 0u64;
@@ -201,26 +218,33 @@ fn fetch(url: &str, max: u64, out: &mut dyn Write, progress: &dyn Fn(u64), cance
     }
 }
 
-fn fetch_small(url: &str) -> Result<Vec<u8>, String> {
+fn fetch_small(url: &str, cancel: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
     let mut v = Vec::new();
-    fetch(url, MAX_SMALL, &mut v, &|_| {}, &|| false)?;
+    fetch(url, MAX_SMALL, &mut v, &|_| {}, cancel)?;
     Ok(v)
 }
 
 /// Asks GitHub for the latest release of the embedded repository.
 pub fn check() -> Result<Check, String> {
+    // Portable and standalone copies only get the release link.
+    let kind = if crate::settings::portable_dir().is_some() { None } else { shield_platform::sys::package_kind() };
+    check_for(Version::current(), kind)
+}
+
+fn check_for(current: Version, kind: Option<&str>) -> Result<Check, String> {
     let (o, r) = crate::buildinfo::repo().ok_or_else(|| msg("upd.no_repo"))?;
     let url = format!("https://api.github.com/repos/{o}/{r}/releases/latest");
     let mut resp = agent()
         .get(&url)
+        .config()
+        .timeout_global(Some(Duration::from_secs(45)))
+        .build()
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .call()
-        .map_err(|x| msgf("upd.offline", x))?;
+        .map_err(network_error)?;
     let body = resp.body_mut().with_config().limit(MAX_API).read_to_string().map_err(|x| msgf("upd.offline", x))?;
-    // portable copies (zip, console binary) are never replaced by an installer: link only
-    let kind = if crate::settings::portable_dir().is_some() { None } else { shield_platform::sys::package_kind() };
-    evaluate(&body, &o, &r, Version::current(), kind)
+    evaluate(&body, &o, &r, current, kind)
 }
 
 /// The four files of an update on disk: installer, its signature, manifest, its signature.
@@ -241,7 +265,7 @@ impl UpdateFiles {
 /// A downloaded and (unprivileged, for the dialog) verified installer in a private folder.
 #[derive(Debug)]
 pub struct Downloaded {
-    pub dir: PathBuf,
+    dir: PathBuf,
     pub files: UpdateFiles,
     /// "msi", "deb" or "AppImage".
     pub kind: &'static str,
@@ -255,14 +279,39 @@ fn kind_of(name: &str) -> Option<&'static str> {
     ["msi", "deb", "AppImage"].into_iter().find(|k| name.ends_with(&format!(".{k}")))
 }
 
-/// Folder for update downloads (removed again by `cleanup`).
+impl Drop for Downloaded {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Shared parent of independent per-download directories.
 pub fn root() -> PathBuf {
     shield_platform::platform().temp_dir().join("shield-update")
 }
 
-/// Removes what earlier runs left (an MSI handed to msiexec is kept until the next start).
+/// A second GUI may start while another window or CLI is still downloading. Never
+/// delete the shared parent. Only sweep old, private download directories after a crash.
 pub fn cleanup() {
-    let _ = std::fs::remove_dir_all(root());
+    cleanup_old(&root(), Duration::from_secs(86400));
+}
+
+fn cleanup_old(base: &Path, age: Duration) {
+    if !shield_platform::fs::is_private_dir(base) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(base) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|s| s.strip_prefix("dl-")) else { continue };
+        if id.len() != 24 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let path = entry.path();
+        if shield_platform::fs::is_private_dir(&path) && entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d >= age) {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
 }
 
 /// Every update signature (manifest and installer, unprivileged check and helper alike) is
@@ -278,7 +327,7 @@ fn verify_release(certs: &[Cert], data: &[u8], sig: &[u8]) -> Result<Verified, S
 /// this check; the privileged helper copies and verifies them again (`verify_copies`, 3.1.0 #1).
 #[allow(clippy::too_many_arguments)]
 pub fn verify_set(cert: &Cert, r: &Release, manifest: &[u8], manifest_sig: &[u8], pkg: &Path, pkg_sig: &[u8], pkg_sha: [u8; 32], now: i64) -> Result<Verified, String> {
-    verify_set_any(std::slice::from_ref(cert), r, manifest, manifest_sig, pkg, pkg_sig, pkg_sha, now)
+    verify_set_any(std::slice::from_ref(cert), r, manifest, manifest_sig, pkg, pkg_sig, pkg_sha, now, Version::current())
 }
 
 /// Parses a v2 manifest whose signature `sig` already verified and applies the stateless checks
@@ -292,10 +341,10 @@ pub fn checked_manifest2(manifest: &[u8], file: &str, sig: &Verified, current: V
 
 /// `verify_set` accepting a signature by any of `certs` (main and backup release key).
 #[allow(clippy::too_many_arguments)]
-pub fn verify_set_any(certs: &[Cert], r: &Release, manifest: &[u8], manifest_sig: &[u8], pkg: &Path, pkg_sig: &[u8], pkg_sha: [u8; 32], now: i64) -> Result<Verified, String> {
+fn verify_set_any(certs: &[Cert], r: &Release, manifest: &[u8], manifest_sig: &[u8], pkg: &Path, pkg_sig: &[u8], pkg_sha: [u8; 32], now: i64, current: Version) -> Result<Verified, String> {
     let [p, ..] = r.files.as_ref().ok_or_else(|| msg("upd.no_package"))?;
     let ms = verify_release(certs, manifest, manifest_sig).map_err(|x| msgf("upd.sig_failed", x))?;
-    let m = checked_manifest2(manifest, &p.name, &ms, Version::current(), now)?;
+    let m = checked_manifest2(manifest, &p.name, &ms, current, now)?;
     if m.version != r.version {
         return Err(msgf("upd.version_mismatch", m.version));
     }
@@ -303,13 +352,32 @@ pub fn verify_set_any(certs: &[Cert], r: &Release, manifest: &[u8], manifest_sig
     if !crate::password::ct_eq(&want, &pkg_sha) {
         return Err(msg("upd.hash_mismatch"));
     }
-    let data = shield_platform::bounded::read_file_limited(pkg, MAX_PACKAGE).map_err(|x| x.to_string())?;
-    verify_release(certs, &data, pkg_sig).map_err(|x| msgf("upd.sig_failed", x))
+    let data = read_no_follow(pkg, MAX_PACKAGE)?;
+    // Bind the bytes actually verified to the manifest, even if the file changed
+    // after the streaming hash was computed.
+    if !crate::password::ct_eq(&want, &Sha256::digest(&data)) {
+        return Err(msg("upd.hash_mismatch"));
+    }
+    let signer = verify_release(certs, &data, pkg_sig).map_err(|x| msgf("upd.sig_failed", x))?;
+    same_release_key(&ms, signer)
+}
+
+// A backup key may sign an emergency release, but a package signed by another
+// primary key must not inherit the manifest signer's revocation checks.
+fn same_release_key(manifest: &Verified, package: Verified) -> Result<Verified, String> {
+    if manifest.fingerprint != package.fingerprint {
+        return Err(msg("upd.signer_mismatch"));
+    }
+    Ok(package)
 }
 
 /// Downloads and verifies `r` with the embedded keys. Nothing is run; on any failure the files
 /// are deleted. All four files stay in the private download folder for the privileged helper.
 pub fn download(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> bool) -> Result<Downloaded, String> {
+    download_for(r, progress, cancel, Version::current(), crate::manifest2::seen_path().ok().as_deref())
+}
+
+fn download_for(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> bool, current: Version, state: Option<&Path>) -> Result<Downloaded, String> {
     let certs = crate::buildinfo::release_keys();
     if certs.is_empty() {
         return Err(msg("upd.no_key"));
@@ -332,19 +400,20 @@ pub fn download(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> b
     let path = dir.join(&p.name);
     let files = UpdateFiles { pkg: path.clone(), pkg_sig: dir.join(&ps.name), manifest: dir.join(&m.name), manifest_sig: dir.join(&ms.name) };
     let res = (|| {
-        let (manifest, manifest_sig, pkg_sig) = (fetch_small(&m.url)?, fetch_small(&ms.url)?, fetch_small(&ps.url)?);
+        let (manifest, manifest_sig) = (fetch_small(&m.url, cancel)?, fetch_small(&ms.url, cancel)?);
         // check the manifest before the large download
         let ms = verify_release(certs, &manifest, &manifest_sig).map_err(|x| msgf("upd.sig_failed", x))?;
-        let m2 = checked_manifest2(&manifest, &p.name, &ms, Version::current(), crate::manifest2::now())?;
+        let m2 = checked_manifest2(&manifest, &p.name, &ms, current, crate::manifest2::now())?;
         if m2.version != r.version {
             return Err(msgf("upd.version_mismatch", m2.version));
         }
         // rollback state (manifest2 module docs): refuse what is older than seen, then remember
-        if let Ok(sp) = crate::manifest2::seen_path() {
-            let seen = crate::manifest2::load_seen(&sp);
+        if let Some(sp) = state {
+            let seen = crate::manifest2::load_seen(sp);
             seen.check(&m2, &ms.fingerprint)?;
-            let _ = crate::manifest2::save_seen(&sp, &seen.merged(&m2));
+            let _ = crate::manifest2::save_seen(sp, &seen.merged(&m2));
         }
+        let pkg_sig = fetch_small(&ps.url, cancel)?;
         for (p, b) in [(&files.manifest, &manifest), (&files.manifest_sig, &manifest_sig), (&files.pkg_sig, &pkg_sig)] {
             let mut f = crate::sysinfo::create_private_file(p).map_err(|x| x.to_string())?;
             f.write_all(b).and_then(|()| f.sync_all()).map_err(|x| x.to_string())?;
@@ -360,7 +429,7 @@ pub fn download(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> b
         f.sync_all().map_err(|x| x.to_string())?;
         drop(f);
         let sha256: [u8; 32] = h.finalize().into();
-        let signer = verify_set_any(certs, r, &manifest, &manifest_sig, &path, &pkg_sig, sha256, crate::manifest2::now())?;
+        let signer = verify_set_any(certs, r, &manifest, &manifest_sig, &path, &pkg_sig, sha256, crate::manifest2::now(), current)?;
         Ok(Downloaded { dir: dir.clone(), files: files.clone(), kind, version: r.version, signer, sha256 })
     })();
     if res.is_err() {
@@ -394,7 +463,7 @@ impl Write for HashWriter<'_> {
 /// The download folder is removed in every case (the helper works on its own copies).
 pub fn install(d: Downloaded) -> Result<Installed, String> {
     crate::entropy::clear_pool();
-    let r = if d.kind == "AppImage" {
+    if d.kind == "AppImage" {
         let want = d.sha256;
         let check = move |p: &Path| sha256_file(p).is_ok_and(|h| crate::password::ct_eq(&h, &want));
         shield_platform::sys::install_package(&d.files.pkg, &check).map_err(|x| match x {
@@ -407,9 +476,7 @@ pub fn install(d: Downloaded) -> Result<Installed, String> {
             Err(shield_platform::PlatformError::Declined) => Err(msg("upd.declined")),
             Err(x) => Err(msgf("upd.install_failed", x)),
         }
-    };
-    let _ = std::fs::remove_dir_all(&d.dir);
-    r
+    }
 }
 
 fn sha256_file(p: &Path) -> std::io::Result<[u8; 32]> {
@@ -553,7 +620,8 @@ pub fn verify_copies(c: &UpdateCopies, certs: &[Cert], current: Version, kind: &
     if !crate::password::ct_eq(&got, &want) {
         return Err(msg("upd.hash_mismatch"));
     }
-    verify_release(certs, &pkg, &read_no_follow(&f.pkg_sig, MAX_SMALL)?).map_err(|x| msgf("upd.sig_failed", x))
+    let signer = verify_release(certs, &pkg, &read_no_follow(&f.pkg_sig, MAX_SMALL)?).map_err(|x| msgf("upd.sig_failed", x))?;
+    same_release_key(&ms, signer)
 }
 
 /// Entry point of the privileged helper (Windows: the installed `shield-gui.exe --install-update

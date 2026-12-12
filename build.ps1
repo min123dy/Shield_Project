@@ -335,18 +335,27 @@ try {
         Step "소스 zip"
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
         $zipPath = Join-Path $distDir "Shield_Project_v${version}.zip"
-        $excludeDirs = @('target', 'dist', '.git', '.vs', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '_unused')
+        $excludeDirs = @('target', 'dist', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '_unused', '.codex', '.agents', '.aws', '.ssh')
         $excludeExt = @('.msi', '.wixpdb', '.sig', '.gpg', '.kbx', '.key', '.pem', '.pfx', '.p12', '.zip', '.shd', '.tmp', '.part')
-        $files = Get-ChildItem -LiteralPath $root -Recurse -File -Force | Where-Object {
+        # Prune before descending. Even reading a build or test directory can require
+        # different permissions. Do not follow symlinks or junctions outside the tree.
+        function Get-ShieldSourceFiles([string]$Directory) {
+            foreach ($entry in Get-ChildItem -LiteralPath $Directory -Force) {
+                if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                if ($entry.Name -in $excludeDirs -or $entry.Name -like 'dist_old_*') { continue }
+                if ($entry.PSIsContainer) {
+                    Get-ShieldSourceFiles -Directory $entry.FullName
+                } else {
+                    $entry
+                }
+            }
+        }
+        $files = Get-ShieldSourceFiles -Directory $root | Where-Object {
             $rel = $_.FullName.Substring($root.Length + 1)
-            $parts = @($rel -split '[\\/]')
-            $top = $parts[0]
-            # 3.1.0 #8: tool and editor state never goes into the source zip, at any depth
-            $deep = @($parts[0..([Math]::Max(0, $parts.Count - 2))] | Where-Object { $_ -in @('.git', '.vs', '.idea', '.vscode', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', 'target') }).Count -gt 0
             # test fixtures (.asc / .sig / .shd) are part of the source; other keys and outputs are not
             $fixture = $rel -match '^crates[\\/]shield-core[\\/]tests[\\/]fixtures[\\/]'
             $pubkey = $rel -match '^keys[\\/][^\\/]+\.asc$'
-            -not ($excludeDirs -contains $top) -and -not $deep -and -not $top.StartsWith('dist_old_') -and ($fixture -or $pubkey -or -not ($excludeExt -contains $_.Extension.ToLowerInvariant())) -and
+            ($fixture -or $pubkey -or -not ($excludeExt -contains $_.Extension.ToLowerInvariant())) -and
             -not ($_.Extension -eq '.asc' -and -not $fixture -and -not $pubkey) -and -not ($_.Name -like '.env*') -and -not ($_.Name -like '.shd_*')
         }
         foreach ($f in $files) { if ([System.IO.File]::ReadAllText($f.FullName) -match '(?m)^-----BEGIN [A-Z0-9 ]*(PRIVATE|SECRET) KEY( BLOCK)?-----') { throw "비밀키가 들어 있는 파일은 zip에 넣지 않습니다: $($f.FullName)" } }

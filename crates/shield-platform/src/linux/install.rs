@@ -62,13 +62,14 @@ pub fn package_kind() -> Option<&'static str> {
 }
 
 
-fn replace_appimage(new: &Path, target: &Path, check: &dyn Fn(&Path) -> bool) -> io::Result<()> {
+pub(super) fn replace_appimage(new: &Path, target: &Path, check: &dyn Fn(&Path) -> bool) -> io::Result<()> {
     let dir = target.parent().ok_or_else(|| io::Error::other("no folder"))?;
     let tmp = dir.join(format!(".{}.new", target.file_name().unwrap_or(OsStr::new("Shield")).to_string_lossy()));
-    let _ = fs::remove_file(&tmp);
+    // A pre-existing .new file can belong to the user or to a concurrent updater.
+    // Only clean up after this invocation has successfully created its own file.
+    let mut dst = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).custom_flags(libc::O_NOFOLLOW).open(&tmp)?;
     let r = (|| {
         let mut src = File::open(new)?;
-        let mut dst = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).custom_flags(libc::O_NOFOLLOW).open(&tmp)?;
         io::copy(&mut src, &mut dst)?;
         dst.flush()?;
         dst.set_permissions(fs::Permissions::from_mode(0o755))?;

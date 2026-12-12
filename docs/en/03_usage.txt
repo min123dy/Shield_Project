@@ -1,4 +1,4 @@
-SHIELD 3.1.0 - Usage and safety notes
+SHIELD 3.1.1 - Usage and safety notes
 ====================================
 
 This file opens again from "Shield user guide" in the Start menu and as "usage.txt" in the install folder
@@ -6,11 +6,11 @@ This file opens again from "Shield user guide" in the Start menu and as "usage.t
 
 0. Installing and upgrading
 ---------------------------
-- Windows: Shield_v3.1.0_x64.msi. Read the notes on the first page, tick the box, [Install]. Older versions are
+- Windows: Shield_v3.1.1_x64.msi. Read the notes on the first page, tick the box, [Install]. Older versions are
   upgraded. The install folder is added to PATH, so the shield command works in a new terminal.
-- Linux: sudo apt install ./shield_v3.1.0_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
-  Without installing: chmod +x Shield_v3.1.0_x86_64.AppImage and run it, or the console-only
-  shield-console_v3.1.0_linux_x64.
+- Linux: sudo apt install ./shield_v3.1.1_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
+  Without installing: chmod +x Shield_v3.1.1_x86_64.AppImage and run it, or the console-only
+  shield-console_v3.1.1_linux_x64.
 - 3.0 uses the 2.x file format and opens 2.x containers. The 1.x format is not opened.
 - Verify downloads first: gpg --verify <file>.sig <file>, or with an installed Shield
   shield verify <file> <file>.sig --key <key.asc>. Compare the key fingerprint with the one the developer
@@ -196,6 +196,12 @@ Categories: General / Security / Encryption / File manager / Updates. Changes ap
 
 14. Updates and developer info (Settings > Updates)
 ---------------------------------------------------
+- Use shield update --check for a check only and shield update to start an interactive update.
+  Standalone consoles and portable Windows copies offer the release link.
+- For certificate errors, check the system clock and OS trust store. WSL has its own Linux trust store.
+  If your administrator provides a verified CA bundle, you can test it for one process on Linux.
+    SSL_CERT_FILE=/path/to/approved-ca-bundle.pem shield update --check
+  Never trust an unverified certificate. For signing subkey changes since 3.0.0, see 06_changes_3.1.1.txt.
 - Mode: off (default) / check only / download automatically. Installing is always asked first. [Check now] works anytime.
 - Releases of the repository chosen at build time are checked over HTTPS. Only the request itself and the User-Agent
   "Shield-Updater" are sent; offline checks fail silently (errors only for a manual check).
@@ -206,8 +212,9 @@ Categories: General / Security / Encryption / File manager / Updates. Changes ap
   (rollback) are refused; only the release page link is shown. What was seen is kept in update_seen.txt in the config
   folder (safe to delete; protection just becomes weaker).
 - Before installing, typed passwords and open containers are wiped. Windows closes Shield and starts the MSI. Linux deb
-  asks for the admin password via pkexec; an AppImage is replaced in place. Portable exe and console-only files are
-  not replaced; the release page is shown.
+  requests authentication via pkexec. If pkexec or an authentication agent is unavailable, verify the package
+  and use the distribution's package manager. AppImages are replaced in place. Portable Windows copies and
+  standalone consoles show the release page.
 - Developer info: [Developer info (GitHub)] opens https://github.com/ links only. [Check program integrity] verifies the
   .sig next to the program with the built-in key and shows the release key fingerprint: compare it with the published one.
 

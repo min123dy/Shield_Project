@@ -1,12 +1,17 @@
-SHIELD 3.1.0 - Release signing key operation and rotation
+SHIELD 3.1.1 - Release signing key operation and rotation
 =========================================================
 Korean: docs\07_서명키_교체.txt
 
 0. Current state and build requirements
 ---------------------------------------
 - `keys/release_key.asc` is a valid OpenPGP public key. The current key permits both certification
-  and signing by its primary key, has no expiry, and has an encryption subkey but no signing
-  subkey. Its user ID contains a personal email address.
+  and signing by its primary key, which has no expiry. It has signing, authentication and
+  encryption subkeys. Its user ID contains a personal email address.
+- The 3.1.0 signing subkey is 05C3 4D67 A032 CE46 86A1 68DC A33B FC11 472A 9478.
+  The 3.0.0 release lacks this subkey even though its primary fingerprint matches.
+  Before rotation, test the intended signature with each supported deployed binary.
+  From 3.1.1, use the same primary key for the manifest and packages. For an emergency
+  release, sign both with the backup key.
 - `keys/release_key_backup.asc` is optional. When present it is embedded as a secondary trust key;
   when absent, builds and signature verification with the main key still work.
 - **A signing subkey, expiry date, project-specific user ID, and backup key are not prerequisites

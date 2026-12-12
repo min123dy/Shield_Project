@@ -16,7 +16,8 @@ dirs = "6"
 
 [target.'cfg(windows)'.dependencies]
 serde = { version = "1", features = ["derive"] }
-wmi = "0.18.4"
+# The storage queries do not use WMI datetime conversion.
+wmi = { version = "0.18.4", default-features = false }
 windows-sys = { version = "0.52", features = [
   "Win32_Foundation",
   "Win32_Globalization",

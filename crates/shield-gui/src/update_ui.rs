@@ -42,6 +42,13 @@ impl Updater {
             return;
         }
         let (tx, rx) = mpsc::channel();
+        self.ready = None;
+        self.available = None;
+        self.ask_install = false;
+        self.ask_download = false;
+        self.install_requested = false;
+        self.note.clear();
+        self.progress = Arc::default();
         self.manual = manual;
         self.rx = Some(rx);
         std::thread::spawn(move || {
@@ -56,6 +63,7 @@ impl Updater {
         }
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
+        self.progress = Arc::default();
         self.cancel.store(false, Ordering::Relaxed);
         let (p, c) = (self.progress.clone(), self.cancel.clone());
         std::thread::spawn(move || {
@@ -81,7 +89,15 @@ impl Updater {
         }
         let Some(rx) = &self.rx else { return };
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
-        let Ok(m) = rx.try_recv() else { return };
+        let m = match rx.try_recv() {
+            Ok(m) => m,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.rx = None;
+                self.note = t("upd.interrupted").into();
+                return;
+            }
+        };
         self.rx = None;
         match m {
             Msg::Checked(Ok(Check::UpToDate(v))) => self.note = if self.manual { tf("upd.up_to_date", &[&v]) } else { String::new() },
@@ -106,6 +122,9 @@ impl Updater {
 
     /// "New version" button for the top bar (only when one is known).
     pub fn badge(&mut self, ui: &mut egui::Ui) {
+        if self.busy() {
+            return;
+        }
         if let Some(r) = &self.available {
             let label = tf("upd.badge", &[&r.version]);
             if ui.button(egui::RichText::new(label).color(crate::theme::pal().accent)).clicked() {
@@ -187,8 +206,10 @@ impl Updater {
             if self.busy() {
                 ui.spinner();
                 let (d, n) = (self.progress.0.load(Ordering::Relaxed), self.progress.1.load(Ordering::Relaxed));
-                if n > 0 {
-                    ui.label(format!("{} / {}", crate::ui_fmt::human(d), crate::ui_fmt::human(n)));
+                if self.available.is_some() {
+                    if n > 0 {
+                        ui.label(format!("{} / {}", crate::ui_fmt::human(d), crate::ui_fmt::human(n)));
+                    }
                     if ui.button(t("ui.cancel")).clicked() {
                         self.cancel.store(true, Ordering::Relaxed);
                     }

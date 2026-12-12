@@ -1,10 +1,16 @@
-SHIELD 3.1.0 - 프로젝트 파일 / project files
+SHIELD 3.1.1 - 프로젝트 파일 / project files
+
+업데이트 확인 / Check for updates
+  shield update --check
+  https://github.com/min123dy/Shield_Project/releases/latest
+  3.0.0 서명 오류와 HTTPS 인증서 안내 / Signing key and HTTPS migration
+  docs\06_3.1.1_수정_기록.txt     docs\en\06_changes_3.1.1.txt
 
 빌드 / Build
-  Windows (PowerShell): .\build.ps1 [-RepoUrl https://github.com/<owner>/<repo>] [-Sign | -NoSign] [-Variants msi,portable,console]
-  Linux (bash):         ./build.sh  [--repo https://github.com/<owner>/<repo>] [--sign | --no-sign] [--variants deb,appimage,console,zip]
+  Windows (PowerShell): .\build.ps1 [-RepoUrl https://github.com/min123dy/Shield_Project] [-Sign | -NoSign] [-Variants msi,portable,console]
+  Linux (bash):         bash build.sh  [--repo https://github.com/min123dy/Shield_Project] [--sign | --no-sign] [--variants deb,appimage,console,zip]
   입력이 없으면 터미널에서 묻습니다 / missing inputs are asked in the terminal.
-  결과 / output: dist\ (MSI, portable, console, deb, AppImage, Shield_Project_v3.1.0.zip, release manifests v1/v2, SHA256SUMS.txt,
+  결과 / output: dist\ (MSI, portable, console, deb, AppImage, Shield_Project_v3.1.1.zip, release manifests v1/v2, SHA256SUMS.txt,
                   서명 시 .sig·공개키·VERIFY.txt / when signed: .sig files, public key, VERIFY.txt)
 
 프로그램 / Programs
