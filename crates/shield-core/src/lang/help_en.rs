@@ -123,13 +123,14 @@ pub const MGR_USAGE: Sections = &[
 ];
 
 pub const ALGO_ROWS: Rows = &[
-    ("File format", "Shield (.shd) - the format version is only inside the encrypted metadata; older formats are not supported"),
+    ("File format", "Shield (.shd) v2 by default, v3 optional. Detected from authenticated metadata."),
     ("Data encryption", "XChaCha20-Poly1305 (256-bit key, 192-bit nonce, 128-bit tag)"),
+    ("v3 payload", "Serpent-256-CTR + XChaCha20-Poly1305 (HKDF-SHA3-512 key separation, Shield 3.3.0 or later)"),
     ("Chunks", "64 KiB authenticated chunks \u{00B7} nonce = prefix 15 B + type 1 B + counter 8 B \u{00B7} last-chunk flag detects truncation"),
     ("Key derivation", "Argon2id v1.3 \u{00B7} 256 MiB \u{00B7} 4 lanes \u{00B7} 3 + PIM passes (PIM 0-64, default 12)"),
     ("Key slots", "2 of 88 bytes \u{00B7} salt 16 B + nonce 24 B + wrapped DEK 32 B + tag 16 B \u{00B7} the unused slot is random"),
     ("Metadata", "Fixed size, encrypted and authenticated: format version, algorithm IDs, compression, lengths, file and folder counts, unpacked size, original name"),
-    ("Hashes", "SHA3-512 - key file digests, restore verification, random pool \u{00B7} SHAKE256 - key-grade random output"),
+    ("Hashes", "SHA3-512 - key file digests, restore verification, random pool \u{00B7} HKDF-SHA3-512 - random output"),
     ("Compression", "LZMA2 or Zstandard inside a 7z container \u{00B7} already compressed files are stored"),
     ("Length hiding", "Random padding: 0 to clamp(length/16, 64 KiB, 1 GiB)"),
     ("Key files", "SHA3-512 digests (several are sorted and combined) \u{00B7} generated size 1-1024 KiB \u{00B7} owner-only from creation"),

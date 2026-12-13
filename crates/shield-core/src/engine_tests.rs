@@ -17,6 +17,7 @@ pub fn tmpdir() -> PathBuf {
 
 pub fn opts() -> Opts {
     Opts {
+        serpent: false,
         shred_src: false,
         passes: crate::wipe::Passes::Three,
         wipe_free_after: false,
@@ -229,11 +230,22 @@ fn tampering_truncation_extension_and_reordering_fail() {
 fn unknown_version_is_reported_only_after_authentication() {
     let dir = tmpdir();
     let c = cred("version test password", 0);
-    let p = dir.join("v3.shd");
-    let mut m = Meta::new("x", FLAG_ARCHIVE);
-    m.version = 3;
-    m.real_len = 10;
-    encrypt_stream(&mut io::Cursor::new(vec![1u8; 10]), &mut fs::File::create(&p).unwrap(), &c, &mut m).unwrap();
+    use chacha20poly1305::{aead::{AeadInPlace, KeyInit}, XChaCha20Poly1305, XNonce};
+    // Construct an authenticated future header independently of the production writer.
+    let p = make_file(&dir, &[1u8; 100], &c);
+    let h = read_header(&mut fs::File::open(&p).unwrap(), &c).unwrap();
+    let mut m = h.meta.clone();
+    m.version = 4;
+    let mut bytes = fs::read(&p).unwrap();
+    let mut prefix = h.prefix;
+    prefix[0] ^= 1;
+    bytes[SLOTS..SLOTS + PREFIX].copy_from_slice(&prefix);
+    let mut mp = encode_meta(&m);
+    let tag = XChaCha20Poly1305::new((&*h.dek).into())
+        .encrypt_in_place_detached(&XNonce::from(nonce(&prefix, NONCE_META, 0)), &meta_aad(&prefix), &mut mp[..]).unwrap();
+    bytes[SLOTS + PREFIX..HEADER - TAG].copy_from_slice(&mp[..]);
+    bytes[HEADER - TAG..HEADER].copy_from_slice(&tag);
+    fs::write(&p, bytes).unwrap();
     assert!(has_code(&body(&p, &c).unwrap_err(), C_UNSUPPORTED));
     assert!(has_code(&body(&p, &cred("wrong", 0)).unwrap_err(), C_BAD));
     let _ = fs::remove_dir_all(dir);
@@ -455,7 +467,7 @@ fn chunk_reader_random_access() {
     let p = make_file(&dir, &data, &c);
     let mut f = File::open(&p).unwrap();
     let h = read_header(&mut f, &c).unwrap();
-    let mut cr = ChunkReader::new(f, &h);
+    let mut cr = ChunkReader::new(f, &h).unwrap();
     cr.seek(SeekFrom::Start(200_000)).unwrap();
     let mut b = vec![0u8; 1000];
     cr.read_exact(&mut b).unwrap();

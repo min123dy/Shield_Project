@@ -12,6 +12,7 @@ use std::path::PathBuf;
 impl EncApp {
     fn enc_opts(&self) -> Opts {
         Opts {
+            serpent: self.serpent,
             shred_src: self.sh.set.shred_default,
             passes: self.passes,
             wipe_free_after: self.sh.set.ui.wipe_free_after,

@@ -16,7 +16,7 @@ use std::{
     fs::File,
     io::{self, BufReader, Read, Seek, SeekFrom, Write},
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Credentials. `pw` is already NFC-normalized (see password::normalize).
 pub struct Cred {
@@ -215,8 +215,8 @@ pub struct Header {
 }
 
 impl Header {
-    pub fn cipher(&self) -> DataCipher {
-        DataCipher::new(&self.dek, self.prefix, &self.meta_tag, self.meta.padded_len)
+    pub fn cipher(&self) -> R<DataCipher> {
+        DataCipher::new(&self.dek, self.prefix, &self.meta_tag, &self.meta)
     }
     pub fn n_chunks(&self) -> u64 {
         chunk_count(self.meta.padded_len)
@@ -262,16 +262,44 @@ pub struct DataCipher {
     prefix: [u8; PREFIX],
     aad: Vec<u8>,
     n: u64,
+    padded_len: u64,
+    inner: Option<Zeroizing<[u8; KEY]>>,
+}
+
+// Zero-based chunk index in the upper half. Ctr64BE increments only the
+// lower half, using at most 4096 blocks per 64 KiB chunk. No shared cursor.
+fn serpent_ctr(key: &[u8; KEY], i: u64, buf: &mut [u8]) -> R<()> {
+    use ctr::cipher::{InnerIvInit, KeyInit, StreamCipher};
+    let mut iv = [0u8; 16];
+    iv[..8].copy_from_slice(&i.to_be_bytes());
+    // Serpent's fixed-size constructor selects 128 bits. Explicitly supply all 32 bytes.
+    let block = serpent::Serpent::new_from_slice(key).map_err(|_| bad())?;
+    let core = ctr::CtrCore::inner_iv_init(block, &iv.into());
+    let mut stream = ctr::Ctr64BE::<serpent::Serpent>::from_core(core);
+    stream.try_apply_keystream(buf).map_err(|_| bad())
 }
 
 impl DataCipher {
-    pub fn new(dek: &[u8; KEY], prefix: [u8; PREFIX], meta_tag: &[u8; TAG], padded_len: u64) -> Self {
-        DataCipher {
-            aead: XChaCha20Poly1305::new(dek.into()),
-            prefix,
-            aad: data_aad(meta_tag),
-            n: chunk_count(padded_len),
-        }
+    fn new(dek: &[u8; KEY], prefix: [u8; PREFIX], meta_tag: &[u8; TAG], meta: &Meta) -> R<Self> {
+        let (aead, inner, aad) = match meta.suite()? {
+            PayloadSuite::Standard => (XChaCha20Poly1305::new(dek.into()), None, data_aad(meta_tag)),
+            PayloadSuite::Serpent => {
+                // Both keys depend on the same random per-file DEK, unlocked only
+                // with the complete credential. Neither is the metadata key.
+                let hk = hkdf::Hkdf::<sha3::Sha3_512>::new(Some(&prefix), dek);
+                let mut outer = Zeroizing::new([0u8; KEY]);
+                let mut inner = Zeroizing::new([0u8; KEY]);
+                hk.expand(b"SHIELD-v3-DATA/XChaCha20-Poly1305", &mut outer[..]).map_err(|_| bad())?;
+                hk.expand(b"SHIELD-v3-DATA/Serpent-256-CTR", &mut inner[..]).map_err(|_| bad())?;
+                let aad = [b"SHIELD-v3-DATA".as_slice(), meta_tag].concat();
+                (XChaCha20Poly1305::new((&*outer).into()), Some(inner), aad)
+            }
+        };
+        Ok(Self { aead, prefix, aad, n: chunk_count(meta.padded_len), padded_len: meta.padded_len, inner })
+    }
+
+    fn valid_chunk(&self, i: u64, len: usize) -> bool {
+        i < self.n && len as u64 == (self.padded_len - i * CHUNK as u64).min(CHUNK as u64)
     }
     fn nonce(&self, i: u64) -> XNonce {
         let flag = if i + 1 == self.n { NONCE_LAST } else { NONCE_DATA };
@@ -279,25 +307,37 @@ impl DataCipher {
     }
     /// Encrypts `buf` in place and returns the tag.
     pub fn seal(&self, i: u64, buf: &mut [u8]) -> R<Tag> {
+        if !self.valid_chunk(i, buf.len()) {
+            return Err(bad());
+        }
+        if let Some(key) = &self.inner {
+            serpent_ctr(key, i, buf)?;
+        }
         self.aead.encrypt_in_place_detached(&self.nonce(i), &self.aad, buf).map_err(e)
     }
     /// Verifies and decrypts in place; on failure the buffer is zeroed (no unauthenticated output).
     pub fn open(&self, i: u64, buf: &mut [u8], tag: &[u8]) -> R<()> {
-        if i >= self.n || tag.len() != TAG {
+        if !self.valid_chunk(i, buf.len()) || tag.len() != TAG
+            || self.aead.decrypt_in_place_detached(&self.nonce(i), &self.aad, buf, &Tag::clone_from_slice(tag)).is_err()
+        {
+            buf.zeroize();
             return Err(bad());
         }
-        self.aead
-            .decrypt_in_place_detached(&self.nonce(i), &self.aad, buf, &Tag::clone_from_slice(tag))
-            .map_err(|_| {
-                buf.iter_mut().for_each(|b| *b = 0);
-                bad()
-            })
+        // CTR has no authentication of its own. Never run it before the outer tag passes.
+        if let Some(key) = &self.inner {
+            if let Err(err) = serpent_ctr(key, i, buf) {
+                buf.zeroize();
+                return Err(err);
+            }
+        }
+        Ok(())
     }
 }
 
 /// Encrypts exactly `meta.real_len` bytes from `inp` (+ random padding) into `out`.
 /// Fills in `meta.padded_len`. Returns the header values of the new file (no KDF needed to reopen).
 pub fn encrypt_stream<Rd: Read, W: Write>(inp: &mut Rd, out: &mut W, c: &Cred, meta: &mut Meta) -> R<Header> {
+    meta.suite()?;
     if meta.real_len == 0 {
         return Err(t("crypto.empty_input").into());
     }
@@ -327,7 +367,7 @@ pub fn encrypt_stream<Rd: Read, W: Write>(inp: &mut Rd, out: &mut W, c: &Cred, m
     out.write_all(&mp[..]).map_err(e)?;
     out.write_all(&meta_tag).map_err(e)?;
 
-    let dc = DataCipher::new(&dek, prefix, &meta_tag, meta.padded_len);
+    let dc = DataCipher::new(&dek, prefix, &meta_tag, meta)?;
     let n = chunk_count(meta.padded_len);
     let mut buf = Zeroizing::new(vec![0u8; CHUNK]);
     let mut left_real = meta.real_len;
@@ -353,7 +393,7 @@ pub fn encrypt_stream<Rd: Read, W: Write>(inp: &mut Rd, out: &mut W, c: &Cred, m
 pub fn stream_body<W: Write>(f: &mut File, h: &Header, out: &mut W) -> R<()> {
     f.seek(SeekFrom::Start(HEADER as u64)).map_err(e)?;
     let mut r = BufReader::with_capacity(1 << 20, &mut *f);
-    let dc = h.cipher();
+    let dc = h.cipher()?;
     let n = h.n_chunks();
     let mut buf = Zeroizing::new(vec![0u8; CHUNK + TAG]);
     let mut left = h.meta.real_len;
@@ -393,8 +433,8 @@ pub struct ChunkReader {
 const CACHE: usize = 4;
 
 impl ChunkReader {
-    pub fn new(f: File, h: &Header) -> Self {
-        ChunkReader { f, dc: h.cipher(), real_len: h.meta.real_len, padded_len: h.meta.padded_len, pos: 0, cache: Vec::new() }
+    pub fn new(f: File, h: &Header) -> R<Self> {
+        Ok(ChunkReader { f, dc: h.cipher()?, real_len: h.meta.real_len, padded_len: h.meta.padded_len, pos: 0, cache: Vec::new() })
     }
     fn chunk(&mut self, i: u64) -> io::Result<usize> {
         if let Some(k) = self.cache.iter().position(|(x, _)| *x == i) {
@@ -463,8 +503,57 @@ mod kdf_tests {
     fn aead_key_and_mac_state_are_wiped_on_drop() {
         fn wiped_on_drop<T: zeroize::ZeroizeOnDrop>() {}
         wiped_on_drop::<XChaCha20Poly1305>();
+        wiped_on_drop::<serpent::Serpent>();
         let toml = include_str!("../Cargo.toml");
         assert!(toml.contains("poly1305 = { version = \"0.8\", default-features = false, features = [\"zeroize\"] }"));
+    }
+
+    #[test]
+    fn serpent_256_and_v3_interoperate_with_independent_primitives() {
+        // libgcrypt 1.10.3 SERPENT256-CTR, Python hmac/sha3_512 HKDF and
+        // libsodium crypto_aead_xchacha20poly1305_ietf_encrypt. See docs/11.
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let mut kat = [0u8; 16];
+        serpent_ctr(&[0; KEY], 0, &mut kat).unwrap();
+        assert_eq!(hex(&kat), "49672ba898d98df95019180445491089");
+        let i = 0x1_0203_0405;
+        let mut meta = Meta::new("sample", FLAG_ARCHIVE);
+        meta.use_serpent();
+        meta.padded_len = i * CHUNK as u64 + 35;
+        let dc = DataCipher::new(&std::array::from_fn(|n| n as u8), std::array::from_fn(|n| n as u8), &[123; TAG], &meta).unwrap();
+        let mut pt: Vec<u8> = (0..35).collect();
+        let tag = dc.seal(i, &mut pt).unwrap();
+        assert_eq!(hex(&pt) + &hex(&tag), "8631c0beb10783042b430ddfae3f6ebcb3bbb2b76dd95a52dc3e647d0d6e713d7c9c0cbbd7c9e69450164bbc0fa0eb40351785");
+        dc.open(i, &mut pt, &tag).unwrap();
+        assert_eq!(pt, (0..35).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn serpent_rejects_wrong_suite_index_length_tag_and_body() {
+        let mut m = Meta::new("sample", FLAG_ARCHIVE);
+        m.padded_len = 2 * CHUNK as u64 + 1;
+        let build = |m: &Meta| DataCipher::new(&[11; KEY], [22; PREFIX], &[33; TAG], m).unwrap();
+        let v2 = build(&m);
+        m.use_serpent();
+        let v3 = build(&m);
+        let mut ciphertext = vec![42; CHUNK];
+        let tag = v3.seal(0, &mut ciphertext).unwrap();
+        assert!(v3.seal(2, &mut [0; 2]).is_err());
+        assert!(v3.seal(u64::MAX, &mut [0]).is_err());
+        for (dc, idx, len, tlen, flip) in [
+            (&v2, 0, CHUNK, TAG, 0), (&v3, 1, CHUNK, TAG, 0), (&v3, u64::MAX, CHUNK, TAG, 0),
+            (&v3, 0, CHUNK - 1, TAG, 0), (&v3, 0, CHUNK, TAG - 1, 0), (&v3, 0, CHUNK, TAG, 1),
+        ] {
+            let mut buf = ciphertext[..len].to_vec();
+            buf[0] ^= flip;
+            assert!(dc.open(idx, &mut buf, &tag[..tlen]).is_err());
+            assert!(buf.iter().all(|&b| b == 0));
+        }
+        let mut last = [7];
+        let mut last_tag = v3.seal(2, &mut last).unwrap();
+        last_tag[0] ^= 1;
+        assert!(v3.open(2, &mut last, &last_tag).is_err());
+        assert_eq!(last, [0]);
     }
 
     fn cred(pim: u32) -> Cred {

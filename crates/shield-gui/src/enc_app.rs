@@ -67,6 +67,7 @@ pub struct EncApp {
     pub custom_pim: bool,
     pub pim: u32,
     pub kf_only_ack: bool,
+    pub serpent: bool,
     pub shred_ack: bool,
     /// Overwrite passes for shredding originals and the old data of a full rekey.
     pub passes: Passes,
@@ -121,6 +122,7 @@ impl EncApp {
             custom_pim: false,
             pim: set.default_pim,
             kf_only_ack: false,
+            serpent: false,
             shred_ack: false,
             passes: crate::ui_prefs::passes_floor(set.ui.enc_passes, set.shred_passes),
             new_pw: SecretBuf::new(),

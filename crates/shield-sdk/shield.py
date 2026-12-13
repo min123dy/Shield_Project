@@ -70,6 +70,10 @@ class Shield:
         self._output = _bind(lib, "shield_last_output", C.c_char_p)
         cred = C.POINTER(_Credentials)
         self._encrypt = _bind(lib, "shield_encrypt_utf8", C.c_int32, C.c_char_p, C.c_char_p, cred)
+        try:
+            self._serpent = _bind(lib, "shield_encrypt_serpent_utf8", C.c_int32, C.c_char_p, C.c_char_p, cred)
+        except AttributeError:
+            self._serpent = None  # ABI 1 on Shield 3.2.0
         self._decrypt = _bind(lib, "shield_decrypt_utf8", C.c_int32, C.c_char_p, C.c_char_p, cred)
         self._verify = _bind(lib, "shield_verify_utf8", C.c_int32, C.c_char_p, cred)
 
@@ -114,9 +118,15 @@ class Shield:
             self._state.message = "Paths and password must be valid UTF-8."
             raise ShieldError(1, self.last_message) from None
 
-    def encrypt(self, source, new_file, password, *, pim=12, key_file=None) -> Path:
-        """Create a new container and preserve the original file or directory."""
-        return self._call(self._encrypt, (source, new_file), password, pim, key_file)
+    def encrypt(self, source, new_file, password, *, pim=12, key_file=None, serpent=False) -> Path:
+        """Create v2 by default. Set serpent=True for v3 on Shield 3.3.0 or later."""
+        if not isinstance(serpent, bool):
+            self._state.message = "serpent must be a boolean."
+            raise ShieldError(1, self.last_message)
+        if serpent and self._serpent is None:
+            self._state.message = "Serpent requires Shield 3.3.0 or later."
+            raise ShieldError(6, self.last_message)
+        return self._call(self._serpent if serpent else self._encrypt, (source, new_file), password, pim, key_file)
 
     def decrypt(self, container, directory, password, *, pim=12, key_file=None) -> Path:
         """Extract to an existing directory and return the actual file or folder."""
@@ -143,11 +153,13 @@ if __name__ == "__main__":
             source.write_bytes(payload)
             destination = root / "restored"
             destination.mkdir()
-            archive = sdk.encrypt(source, root / "sample.shd", password)
-            sdk.verify(archive, password)
-            result = sdk.decrypt(archive, destination, password)
-            if source.read_bytes() != payload or result.read_bytes() != payload or result.parent != destination:
-                raise RuntimeError("Shield round trip failed.")
-            print("Shield {} round trip OK".format(sdk.version))
+            for use_serpent in (False, True):
+                name = "serpent.shd" if use_serpent else "sample.shd"
+                archive = sdk.encrypt(source, root / name, password, serpent=use_serpent)
+                sdk.verify(archive, password)
+                result = sdk.decrypt(archive, destination, password)
+                if source.read_bytes() != payload or result.read_bytes() != payload or result.parent != destination:
+                    raise RuntimeError("Shield round trip failed.")
+                print("Shield {} v{} round trip OK".format(sdk.version, 3 if use_serpent else 2))
     finally:
         password[:] = b"\0" * len(password)

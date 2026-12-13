@@ -1,10 +1,10 @@
-SHIELD 3.2.0 - 프로젝트 설명
+SHIELD 3.3.0 - 프로젝트 설명
 ============================
 
 1. 범위
 -------
 3.1.1의 업데이트 오류 재현, 운영체제 인증서 검증과 이전 버전 전환은 06_3.1.1_수정_기록.txt에 정리했습니다.
-이 문서는 소스 구조, 실행 파일, 암호 구성, 파일 형식, 안전 장치와 알려진 한계를 설명합니다(3.2.0 기준).
+이 문서는 소스 구조, 실행 파일, 암호 구성, 파일 형식, 안전 장치와 알려진 한계를 설명합니다(3.3.0 기준).
 3.1.0 최종에서 바뀐 내용은 08_3.1.0_최종_변경_내역.txt, 보안 분석은 09_보안_분석_보고서.txt, 완전삭제 설계는
 10_완전삭제_설계.txt, 그 전의 3.1.0 수정은 06_3.1.0_수정_기록.txt, 2.1.0에서 3.0.0으로 바뀐 내용과 OS별 지원 표는
 06_3.0.0_수정_기록.txt, 테스트와 보안 점검 결과는 05_테스트_및_점검_기록.txt, 서명 키 운영은 07_서명키_교체.txt에
@@ -20,10 +20,10 @@ English: docs\en\01_overview.txt
     --wipe [--] <항목...>(완전삭제 탭을 열기만 함; 검사와 세 단계 확인은 창에서, docs/10)
 - shield (Windows: shield.exe, 콘솔): 명령줄 프로그램. MSI는 설치 폴더를 시스템 PATH에 추가하고,
   deb는 /usr/bin/shield로 설치합니다. gui 기능을 넣은 빌드는 "shield gui ..."로 창도 엽니다.
-- 콘솔 전용 빌드(shield-console_v3.2.0_*): GUI 의존성(eframe, rfd 등)이 전혀 없는 단일 파일.
+- 콘솔 전용 빌드(shield-console_v3.3.0_*): GUI 의존성(eframe, rfd 등)이 전혀 없는 단일 파일.
   Linux 판은 musl 정적 링크입니다.
-- 포터블: Shield_v3.2.0_x64_portable.exe(이름이 _portable로 끝나면 설정을 exe 옆 Shield_data에 저장),
-  Linux AppImage(Shield_v3.2.0_x86_64.AppImage, "cli <명령>"으로 콘솔 명령).
+- 포터블: Shield_v3.3.0_x64_portable.exe(이름이 _portable로 끝나면 설정을 exe 옆 Shield_data에 저장),
+  Linux AppImage(Shield_v3.3.0_x86_64.AppImage, "cli <명령>"으로 콘솔 명령).
 - 여러 항목을 탐색기에서 골라 암호화하면 프로세스가 항목마다 하나씩 뜹니다. 각 프로세스는 사용자 전용
   data_dir\spool(완전삭제는 data_dir\spool_wipe)에 목록을 쓰고, leader.lck을 잡은 하나만 0.7초 동안 조용해질
   때까지(최대 8초) 모아 창 하나를 엽니다. 창은 "하나로 묶기 / 각각 따로"를 묻고, 목록에서 항목을 빼거나 더할 수
@@ -86,9 +86,11 @@ build.ps1 / build.sh / .github/workflows/release.yml
                      서명된 릴리스 매니페스트의 SHA-256, HTTPS(ureq 3 + rustls, 인증서 검증)
   배포 해시 목록     SHA-256 (SHA256SUMS.txt, sha256sum -c 형식)
 
-5. 파일 형식 v2 (바뀌지 않음)
+5. 파일 형식 v2 (기본) 및 v3 (선택)
 -----------------------------
   [슬롯 0: 88B][슬롯 1: 88B][nonce 접두사 15B][메타 512B + 태그 16][청크 64 KiB + 태그 16] ...
+v3 본문은 Serpent-256-CTR 후 XChaCha20-Poly1305를 적용합니다. 암호화된 메타가 형식을 지정합니다.
+키 분리와 형식 세부 사항은 11_Picocrypt_보안_검토.md에 있습니다.
 헤더 719바이트. 매직 바이트 없음. Windows와 Linux가 바이트 단위로 같은 형식을 쓰며, 두 OS에서 만든
 고정 테스트 파일(tests/fixtures/container)을 서로 여는 테스트가 있습니다. 2.x 컨테이너는 그대로 열립니다.
 여러 항목을 하나로 묶으면 메타의 이름이 컨테이너 이름인 폴더가 되고, 복호화하면 그 폴더 안에 풀립니다.
@@ -185,7 +187,7 @@ build.ps1 / build.sh / .github/workflows/release.yml
 
 8. 검증 상태
 ------------
-3.2.0 검증 범위는 05_테스트_및_점검_기록.txt, 의존성 예외와 남은 위험은 09_보안_분석_보고서.txt에 있습니다.
+3.3.0 검증 범위는 05_테스트_및_점검_기록.txt, 의존성 예외와 남은 위험은 09_보안_분석_보고서.txt에 있습니다.
 Windows와 WSL Ubuntu에서 GitHub의 실제 서명된 패키지를 내려받고 별도 사본까지 검증했습니다.
 UAC 또는 pkexec를 통한 시스템 설치, 데스크톱 메뉴 실기 동작, SSD의 물리적 삭제 결과는 확인하지 않았습니다.
 
@@ -193,7 +195,7 @@ UAC 또는 pkexec를 통한 시스템 설치, 데스크톱 메뉴 실기 동작,
 ---------
 프로젝트와 모든 Rust 크레이트는 Apache License 2.0으로 배포합니다. 루트 LICENSE가 법적 전문이며 Cargo 메타데이터도 Apache-2.0입니다.
 
-3.2.0 라이브러리
+3.3.0 라이브러리
 ----------------
 crates/shield-sdk가 shield-core를 호출합니다. C ABI 1을 통해 파일·폴더 하나를 암호화하고 컨테이너 전체를
 인증하거나 복원합니다. Windows는 shield_sdk.dll과 shield_sdk.lib, Linux는 libshield_sdk.so를 제공합니다.

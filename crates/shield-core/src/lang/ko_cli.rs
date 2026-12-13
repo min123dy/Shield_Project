@@ -114,6 +114,7 @@ pub static T: crate::i18n::Table = &[
     ("cli.o_passes", "덮어쓰기 횟수 (기본값은 설정)"),
     ("cli.o_wipe_free", "--shred와 함께: 그 드라이브의 빈 공간도 덮어쓰기"),
     ("cli.o_strength", "압축"),
+    ("cli.o_serpent", "본문에 Serpent-256-CTR 추가 (더 느림, Shield 3.3.0 이상 필요)"),
     ("cli.o_include_streams", "대체 데이터 스트림도 덮어쓰기 (Windows)"),
     ("cli.o_into", "컨테이너 안의 폴더"),
     ("cli.o_overwrite", "이미 있는 항목을 바꿈"),

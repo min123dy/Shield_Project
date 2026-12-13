@@ -1,4 +1,4 @@
-# Shield SDK 3.2.0
+# Shield SDK 3.3.0
 
 [한국어](#한국어) · [English](#english) · [C ABI](#c-abi)
 
@@ -7,6 +7,10 @@
 앱과 같은 형식의 `.shd`를 만들고, 전체 암호문을 검증하거나 기존 폴더 안으로 복원합니다.
 Windows x64 패키지에는 `shield_sdk.dll`과 MSVC용 `shield_sdk.lib`가, Linux x86_64 패키지에는
 `libshield_sdk.so`가 있습니다. 두 패키지 모두 C/C++ 헤더, C 예제와 Python 래퍼를 포함합니다.
+
+기존 호출은 기본 형식 v2를 만듭니다. v3 본문 암호화에는 C의 `shield_encrypt_serpent_utf8` 또는
+Python의 `sdk.encrypt(src, dst, password, serpent=True)`를 사용하세요. 받는 사람도 3.3.0 이상이 필요합니다.
+이전 DLL이나 .so로 이 옵션을 요청하면 Python 래퍼가 오류를 반환합니다. 검증과 복호화 함수는 같습니다.
 
 1. 압축을 풀기 전에 신뢰하는 공개키로 패키지의 `.sig`를 검증합니다. 플랫폼별 패키지를 전용 폴더에 풉니다.
 2. C에서는 `shield.h`를 포함하고 아래 명령으로 예제를 빌드합니다. Windows에서는 실행 파일과 DLL을
@@ -25,6 +29,11 @@ SDK archive with a previously trusted key before extraction. Place the library i
 directory. The Linux x86_64 release needs glibc 2.39 or later. Build from source for older systems.
 Build for the same architecture as the host. The library does not install a service, launch
 the GUI or fetch updates. It uses the Shield user data directory for file locks and recovery records.
+
+The original ABI 1 functions still write v2. To add a Serpent-256-CTR payload layer, call
+`shield_encrypt_serpent_utf8` or `sdk.encrypt(src, dst, password, serpent=True)`. This v3 format
+requires Shield 3.3.0 or newer on both ends. The Python wrapper raises an error if the library lacks
+the extension. Decryption and verification select the format automatically.
 
 ### Python 3
 
@@ -80,6 +89,7 @@ The caller owns and wipes the original password. Do not free strings returned by
 
 | Operation | Result |
 | --- | --- |
+| `shield_encrypt_serpent_utf8` | Create v3 with an additional Serpent-256-CTR payload layer. Available since 3.3.0. |
 | `shield_encrypt_utf8` | Create a new container from one file or folder. Existing destinations are refused. |
 | `shield_verify_utf8` | Authenticate the header and all encrypted chunks without extracting content. |
 | `shield_decrypt_utf8` | Restore one container under an existing directory without replacing existing entries. |

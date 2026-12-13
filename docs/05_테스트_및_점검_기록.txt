@@ -1,3 +1,20 @@
+SHIELD 3.3.0 테스트 및 점검 기록
+================================
+2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --workspace --release --locked
+  Windows 378개 통과, 실패 0, 기본 제외 3개
+  Linux   380개 통과, 실패 0, 기본 제외 2개
+양쪽 cargo clippy --workspace --release --locked --all-targets -- -D warnings 통과
+Nautilus 파일 관리자 스크립트 47개 통과. CLI 도움말 기준 파일을 한·영 각각 2줄 갱신한 뒤 재확인했습니다.
+- Windows 및 Linux SDK에서 각각 다른 OS가 만든 3.2.0 v2, 3.3.0 v2와 v3를 검증하고 원본과 복원 바이트를 대조했습니다.
+  3.2.0은 새 v2를 열었고 v3를 거부했습니다. 이전 라이브러리에 serpent=True를 지정해도 파일이 생성되지 않았습니다.
+- 마지막 태그를 손상시킨 v3는 두 OS에서 모두 출력 폴더가 비어 있었습니다.
+- 양쪽 Python 예제 v2/v3 복원과 Linux C 예제 ABI 1 확인. Linux 정적 콘솔에서 기본 및 --serpent로
+  262145바이트를 암호화하고 list --json의 형식 및 알고리즘, 복원 바이트를 대조했습니다.
+- 고정 벡터, 선택 추출 사전 검사, 키 파일 누락, 재구성·키 교체와 의존성 검사는 09 및 11 문서를 참고하세요.
+- 이 결과는 x86_64에서 얻었습니다. 실제 데스크톱 GUI의 모든 상호 작용과 ARM64는 포함하지 않습니다.
+
 SHIELD 3.2.0 테스트 및 점검 기록
 ================================
 2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64

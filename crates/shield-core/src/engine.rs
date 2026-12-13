@@ -49,6 +49,7 @@ pub fn check_new_password(pw: &str, confirm_ok: Option<bool>, overflow: bool, pi
 }
 
 pub struct Opts {
+    pub serpent: bool,
     pub shred_src: bool,
     /// Overwrite passes for the originals (3 or 7). TRIM runs by itself afterwards on flash.
     pub passes: Passes,
@@ -173,7 +174,7 @@ pub fn verify_container(part: &Path, built: &Header, c: &Cred, want: &Digests, w
         return Err(fail(t("eng.key_differs")));
     }
     stream_body(&mut f, &h, &mut io::sink()).map_err(|x| fail(&x))?;
-    let mut cr = ChunkReader::new(f, &h);
+    let mut cr = ChunkReader::new(f, &h)?;
     let listing = archive::inspect(&mut cr, h.meta.real_len).map_err(|x| fail(&x))?;
     archive::check_against_meta(&listing, &h.meta).map_err(|x| fail(&x))?;
     archive::check_restore_names(&listing).map_err(|x| fail(&x))?;
@@ -291,6 +292,9 @@ pub fn do_encrypt_many(srcs: &[PathBuf], dst: &Path, c: &Cred, o: &Opts) -> R<St
     sysinfo::require_space(&outdir, m.total.saturating_mul(2).saturating_add(m.total / 8).saturating_add(64 << 20), t("eng.space_enc"))?;
     let plan = compress::plan(m.total, sysinfo::avail_mem(), sysinfo::cores(), o.strength);
     let mut meta = Meta::new(&name, flags);
+    if o.serpent {
+        meta.use_serpent();
+    }
 
     set_stage(ST_COMPRESS);
     let mut st = SecTemp::create(&outdir).map_err(e)?;

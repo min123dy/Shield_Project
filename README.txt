@@ -1,19 +1,24 @@
-SHIELD 3.2.0 - 프로젝트 파일 / project files
+SHIELD 3.3.0 - 프로젝트 파일 / project files
 
 업데이트 확인 / Check for updates
   shield update --check
   https://github.com/min123dy/Shield_Project/releases/latest
   변경 및 업그레이드 안내 / Changes and migration
-  docs\06_3.2.0_수정_기록.txt     docs\en\06_changes_3.2.0.txt
+  docs\06_3.3.0_수정_기록.txt     docs\en\06_changes_3.3.0.txt
 
 빌드 / Build
   Windows (PowerShell): .\build.ps1 [-RepoUrl https://github.com/min123dy/Shield_Project] [-Sign | -NoSign] [-Variants msi,portable,console,sdk]
   Linux (bash):         bash build.sh  [--repo https://github.com/min123dy/Shield_Project] [--sign | --no-sign] [--variants deb,appimage,console,zip,sdk]
   입력이 없으면 터미널에서 묻습니다 / missing inputs are asked in the terminal.
-  결과 / output: dist\ (MSI, portable, console, deb, AppImage, Shield_Project_v3.2.0.zip, release manifests v1/v2, SHA256SUMS.txt,
+  결과 / output: dist\ (MSI, portable, console, deb, AppImage, Shield_Project_v3.3.0.zip, release manifests v1/v2, SHA256SUMS.txt,
                   서명 시 .sig·공개키·VERIFY.txt / when signed: .sig files, public key, VERIFY.txt)
 
-SDK 3.2.0
+선택 기능 / Optional encryption
+  shield encrypt --serpent document.txt
+  v2 기본 / default. v3 파일은 Shield 3.3.0 이상 필요 / v3 requires Shield 3.3.0 or later.
+  docs/11_Picocrypt_보안_검토.md   docs/en/11_security_review.md
+
+SDK 3.3.0
   Windows x64    shield_sdk.dll, shield_sdk.lib
   Linux x86_64   libshield_sdk.so (glibc 2.39+)
   C / Python     crates/shield-sdk/README.md, include/shield.h, example.c, shield.py

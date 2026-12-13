@@ -31,6 +31,7 @@ pub const COMMANDS: &[Spec] = &[
             Opt("passes", true, None),
             Opt("wipe-free", false, None),
             Opt("strength", true, None),
+            Opt("serpent", false, None),
             Opt("include-streams", false, None),
             Opt("allow-weak", false, None),
         ],
@@ -231,6 +232,8 @@ mod tests {
 
     #[test]
     fn mistakes_are_usage_errors() {
+        assert!(p(&["encrypt", "--serpent", "a.txt"]).unwrap().has("serpent"));
+        assert!(p(&["decrypt", "--serpent", "a.shd"]).is_err());
         assert_eq!(p(&["encrypt"]).unwrap_err().0, "cli.item_count");
         assert_eq!(p(&["decrypt", "a", "b"]).unwrap_err().0, "cli.item_count");
         assert_eq!(p(&["frobnicate"]).unwrap_err().0, "cli.unknown_cmd");

@@ -84,6 +84,8 @@ OPTIONS
                             drives
   --strength auto|fast|balanced|max
                             compression
+  --serpent                 add Serpent-256-CTR to the payload (slower, requires
+                            Shield 3.3.0 or later)
   --include-streams         also overwrite alternate data streams (Windows)
   --allow-weak              use a new password even though it has warnings (too
                             short, common, key file only); --yes does not do

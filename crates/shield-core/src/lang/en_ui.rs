@@ -115,6 +115,8 @@ pub static T: crate::i18n::Table = &[
     ("v.shred_ack", "I understand that shredding cannot be undone."),
     ("v.shred_limits", "Physical erasure cannot be guaranteed on SSDs, USB sticks, cloud folders or shadow copies."),
     ("v.compression", "Compression"),
+    ("v.serpent", "Add Serpent-256-CTR to the payload (format v3)"),
+    ("v.serpent_hint", "Requires Shield 3.3.0 or later to open. Processing takes longer. Password protection stays the same."),
     ("v.compression_hint", "Auto picks LZMA2 or Zstandard from the size and the free memory."),
     ("v.wipe_after", "Overwrite free space after shredding (slow)"),
     ("v.include_streams", "Shred hidden data streams (ADS) without asking"),

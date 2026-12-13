@@ -53,6 +53,7 @@ pub const OPTS: &[(&str, &str, &str, &str)] = &[
     ("", "passes", "cli.v_passes", "cli.o_passes"),
     ("", "wipe-free", "", "cli.o_wipe_free"),
     ("", "strength", "cli.v_strength", "cli.o_strength"),
+    ("encrypt", "serpent", "", "cli.o_serpent"),
     ("", "include-streams", "", "cli.o_include_streams"),
     ("", "into", "cli.v_folder", "cli.o_into"),
     ("", "overwrite", "", "cli.o_overwrite"),

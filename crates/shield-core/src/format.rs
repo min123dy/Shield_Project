@@ -1,4 +1,4 @@
-//! Shield v2 file format (no magic bytes; the whole file looks random).
+//! Shield v2 and v3 file formats (no magic bytes; the whole file looks random).
 //!
 //! ```text
 //! [slot0 88][slot1 88][nonce prefix 15][meta ciphertext 512 + tag 16][chunk 1]...[chunk n]
@@ -17,6 +17,10 @@ use zeroize::Zeroizing;
 
 pub const FORMAT_VERSION: u16 = 2;
 pub const AEAD_XCHACHA20_POLY1305: u8 = 1;
+/// The v3 payload uses the same slot and metadata envelope. Only the authenticated
+/// (version, algorithm) pair below selects the cascade. Older readers reject it.
+pub const SERPENT_VERSION: u16 = 3;
+pub const AEAD_SERPENT_XCHACHA20_POLY1305: u8 = 2;
 pub const HASH_SHA3_512: u8 = 1;
 pub const KDF_ARGON2ID_13: u8 = 1;
 
@@ -109,7 +113,35 @@ pub struct Meta {
     pub name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayloadSuite {
+    Standard,
+    Serpent,
+}
+
+impl PayloadSuite {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Standard => "XChaCha20-Poly1305",
+            Self::Serpent => "Serpent-256-CTR + XChaCha20-Poly1305",
+        }
+    }
+}
+
 impl Meta {
+    pub fn use_serpent(&mut self) {
+        self.version = SERPENT_VERSION;
+        self.aead = AEAD_SERPENT_XCHACHA20_POLY1305;
+    }
+
+    pub fn suite(&self) -> Result<PayloadSuite, String> {
+        match (self.version, self.aead) {
+            (FORMAT_VERSION, AEAD_XCHACHA20_POLY1305) => Ok(PayloadSuite::Standard),
+            (SERPENT_VERSION, AEAD_SERPENT_XCHACHA20_POLY1305) => Ok(PayloadSuite::Serpent),
+            _ => Err(unsupported()),
+        }
+    }
+
     /// A v2 meta block with the constants filled in.
     pub fn new(name: &str, flags: u32) -> Self {
         Meta {
@@ -217,8 +249,7 @@ pub fn decode_meta(b: &[u8]) -> Result<Meta, String> {
         COMP_ZSTD => (1..=22).contains(&m.comp_level),
         _ => false,
     };
-    let ok = m.version == FORMAT_VERSION
-        && m.aead == AEAD_XCHACHA20_POLY1305
+    let ok = m.suite().is_ok()
         && m.hash == HASH_SHA3_512
         && m.kdf == KDF_ARGON2ID_13
         && m.kdf_mem_kib == KDF_MEM_KIB
@@ -318,6 +349,18 @@ mod tests {
         let long = "가".repeat(200);
         assert_eq!(truncate_name(&long).chars().count(), 85);
     }
+    #[test]
+    fn serpent_requires_an_exact_authenticated_pair() {
+        let mut m = sample();
+        m.use_serpent();
+        assert_eq!(decode_meta(&encode_meta(&m)[..]).unwrap().suite(), Ok(PayloadSuite::Serpent));
+        for (version, algorithm) in [(2, 2), (3, 1), (3, 0), (4, 2)] {
+            m.version = version;
+            m.aead = algorithm;
+            assert_eq!(decode_meta(&encode_meta(&m)[..]), Err(unsupported()));
+        }
+    }
+
     #[test]
     fn sizes() {
         assert_eq!(HEADER, 719);

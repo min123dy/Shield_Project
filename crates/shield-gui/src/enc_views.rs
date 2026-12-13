@@ -252,6 +252,10 @@ fn view_encrypt(a: &mut EncApp, ui: &mut egui::Ui) {
                     passes_picker(ui, &mut a.passes);
                     warn(ui, t("v.shred_limits"));
                 }
+                ui.checkbox(&mut a.serpent, t("v.serpent"));
+                if a.serpent {
+                    warn(ui, t("v.serpent_hint"));
+                }
                 advanced(ui, "enc_adv", |ui| {
                     ui.horizontal(|ui| {
                         ui.label(t("v.compression"));
@@ -463,7 +467,7 @@ fn yes_no(ui: &mut egui::Ui, ok: bool, what: &str) {
 pub fn view_algo(ui: &mut egui::Ui) {
     use std::sync::atomic::Ordering;
     ui.heading(t("algo.title"));
-    hint(ui, format!("Shield {} \u{00B7} {} {}", env!("CARGO_PKG_VERSION"), t("algo.format"), crate::format::FORMAT_VERSION));
+    hint(ui, format!("Shield {} \u{00B7} {} {} / {}", env!("CARGO_PKG_VERSION"), t("algo.format"), crate::format::FORMAT_VERSION, crate::format::SERPENT_VERSION));
     columns(
         ui,
         |ui| {

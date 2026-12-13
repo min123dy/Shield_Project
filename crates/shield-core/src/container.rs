@@ -130,7 +130,7 @@ pub fn open(path: &Path, cred: Cred) -> R<Opened> {
     let st = stamp(path)?;
     let hdr = header(&mut f, &cred)?;
     drop(cred);
-    let mut cr = ChunkReader::new(f, &hdr);
+    let mut cr = ChunkReader::new(f, &hdr)?;
     let l = archive::inspect(&mut cr, hdr.meta.real_len).map_err(|x| tf("cont.inspect", &[&x]))?;
     archive::check_against_meta(&l, &hdr.meta)?;
     drop(cr);
@@ -184,15 +184,17 @@ fn roll_back(moved: &[PathBuf]) -> String {
 }
 
 /// Extracts the selected entries (paths inside the archive) into `outdir`, viewed from `base`.
-/// Each chunk read is authenticated; on any failure everything this call produced is removed.
+/// Verify the entire body before staging. ChunkReader authenticates each chunk again on use.
 pub fn extract_selected(o: &Opened, cred: Cred, selected: &HashSet<String>, base: &str, outdir: &Path, d: DecOpts) -> R<String> {
     if !o.entries.iter().any(|en| selection_map(&en.name, base, selected).is_some()) {
         return Err(t("cont.no_extract_selection").into());
     }
-    let (_lock, f, h) = unlock_again(o, &cred, Mode::Shared)?;
+    let (_lock, mut f, h) = unlock_again(o, &cred, Mode::Shared)?;
     drop(cred);
+    set_stage(ST_CHECK);
+    stream_body(&mut f, &h, &mut io::sink())?;
     set_stage(ST_EXTRACT);
-    let mut cr = ChunkReader::new(f, &h);
+    let mut cr = ChunkReader::new(f, &h)?;
     // B-1: the 7z list is read again under the key that is used now, and must match the meta
     let l = archive::inspect(&mut cr, h.meta.real_len)?;
     archive::check_against_meta(&l, &h.meta)?;
@@ -366,7 +368,7 @@ fn rebuild(o: &mut Opened, cred: Cred, adds: &[PathBuf], prefix: &str, ao: &AddO
 
     // refresh the listing with the header we still hold, then drop it
     let fresh = File::open(&o.path).map_err(e)?;
-    let mut cr = ChunkReader::new(fresh, &h);
+    let mut cr = ChunkReader::new(fresh, &h)?;
     let l = archive::inspect(&mut cr, h.meta.real_len)?;
     drop(cr);
     o.stamp = stamp(&o.path)?;

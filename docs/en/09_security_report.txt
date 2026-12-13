@@ -1,3 +1,18 @@
+SHIELD 3.3.0 security review · 2026-12-13
+=========================================
+Windows x64 · Linux x86_64
+
+See 11_security_review.md for the six original audit findings, later NG changes and their relevance to Shield.
+Authenticated metadata selects default v2 or optional v3. Only v3 adds Serpent-256-CTR to the payload.
+Checked a vector from independent libraries, older readers, invalid suites, tampering and missing key files.
+Selected extraction authenticates the full body and rechecks chunks on use. Failed chunk buffers are wiped.
+Listing verifies only accessed chunks. Use the body check for full coverage.
+
+RustSec 9af89d8 against 589 locked entries still reports four advisories and five maintenance notices before
+exceptions. See the 3.2.0 log below and .cargo/audit.toml for the existing exceptions for crypto-bigint 0.5.5,
+curve25519-dalek 4.1.3, rsa 0.9.10 and webbrowser 0.8.15. The four new dependencies required no new exceptions.
+Policy checks passed. This first-party review cannot guarantee the absence of vulnerabilities.
+
 SHIELD 3.2.0 security review · 2026-12-13
 ==========================================
 Windows x64 and Linux x86_64

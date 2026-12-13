@@ -1,0 +1,12 @@
+SHIELD 3.3.0 changes
+
+- Shield continues to read and write v2 by default. Select Serpent on the encryption screen or use
+  shield encrypt --serpent document.txt to create v3. Recipients need Shield 3.3.0 or later.
+- Container information and list --json show the format and payload cipher. Changing credentials,
+  adding or removing entries and replacing the data key retain the format.
+- Selected extraction verifies the full body and padding before staging, including unselected chunks.
+  This can take longer for large containers. Any damaged chunk stops extraction.
+- The DLL and Linux shared library add shield_encrypt_serpent_utf8 without changing the ABI 1 layout.
+  Python encrypt(..., serpent=True) fails explicitly with an older library.
+- See 11_security_review.md for the original audit scope, alternatives, test vectors and limitations.
+  The new composition has not been independently audited. Strong credentials remain essential.

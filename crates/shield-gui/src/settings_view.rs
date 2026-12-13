@@ -245,7 +245,7 @@ fn encryption(ui: &mut egui::Ui, s: &mut Settings, locked: bool) {
     section(ui, t("set.fixed"), |ui| {
         egui::Grid::new("fixed").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
             for (k, v) in [
-                (t("set.fixed_aead"), "XChaCha20-Poly1305"),
+                (t("set.fixed_aead"), "XChaCha20-Poly1305 (v2 / v3)"),
                 (t("set.fixed_kdf"), "Argon2id 256 MiB, 4 lanes, t = 3 + PIM"),
                 (t("set.fixed_hash"), "SHA3-512 / SHAKE256"),
                 (t("set.fixed_comp"), "7z (LZMA2 / Zstandard)"),

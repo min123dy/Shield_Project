@@ -180,11 +180,37 @@ pub unsafe extern "C" fn shield_encrypt_utf8(
     dst: *const c_char,
     raw: *const Credentials,
 ) -> i32 {
+    // SAFETY: the caller provides the same pointer guarantees as encrypt().
+    unsafe { encrypt(src, dst, raw, false) }
+}
+
+/// Encrypt the payload with Serpent-256-CTR inside XChaCha20-Poly1305.
+/// The resulting container requires Shield 3.3.0 or later.
+///
+/// # Safety
+/// All pointers have the same requirements as [shield_encrypt_utf8].
+#[no_mangle]
+pub unsafe extern "C" fn shield_encrypt_serpent_utf8(
+    src: *const c_char,
+    dst: *const c_char,
+    raw: *const Credentials,
+) -> i32 {
+    // SAFETY: the caller provides the same pointer guarantees as encrypt().
+    unsafe { encrypt(src, dst, raw, true) }
+}
+
+unsafe fn encrypt(
+    src: *const c_char,
+    dst: *const c_char,
+    raw: *const Credentials,
+    serpent: bool,
+) -> i32 {
     run(|| {
         // SAFETY: borrowed only within this synchronous call.
         let (src, dst, (cred, files)) =
             unsafe { (path(src)?, path(dst)?, credentials(raw, true)?) };
         let opts = engine::Opts {
+            serpent,
             shred_src: false,
             wipe_free_after: false,
             passes: shield_core::wipe::Passes::Three,

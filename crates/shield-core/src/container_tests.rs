@@ -79,6 +79,59 @@ fn open_container_keeps_no_key() {
 }
 
 #[test]
+fn serpent_survives_rebuild_rewrap_and_full_rekey() {
+    let dir = tmpdir();
+    let src = dir.join("Docs");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("a.txt"), b"alpha").unwrap();
+    let p = dir.join("test.shd");
+    let mut c = cred("word group for test only", 0);
+    c.kf = Some(zeroize::Zeroizing::new([77; 64]));
+    do_encrypt(&src, &p, &c, &crate::engine::Opts { serpent: true, ..opts() }).unwrap();
+    assert!(open(&p, cred("word group for test only", 0)).is_err());
+    let mut o = open(&p, c.duplicate()).unwrap();
+    assert_eq!(o.meta.suite(), Ok(PayloadSuite::Serpent));
+    let extra = dir.join("extra.txt");
+    fs::write(&extra, b"added").unwrap();
+    add_files(&mut o, c.duplicate(), &[extra], "Docs", &ao()).unwrap();
+    assert_eq!(o.meta.suite(), Ok(PayloadSuite::Serpent));
+    let new = cred("second test password", 0);
+    crate::rekey::do_change_password(&p, &c, &new).unwrap();
+    let updated = open(&p, new.duplicate()).unwrap();
+    assert_eq!(updated.meta.suite(), Ok(PayloadSuite::Serpent));
+    crate::rekey::do_full_rekey(&p, &new, &c, ao().passes).unwrap();
+    let final_file = open(&p, c.duplicate()).unwrap();
+    assert_eq!(final_file.meta.suite(), Ok(PayloadSuite::Serpent));
+    verify_body(&final_file, c).unwrap();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn selective_extraction_authenticates_even_unselected_middle_chunks() {
+    let dir = tmpdir();
+    let src = dir.join("Docs");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("a.txt"), b"alpha").unwrap();
+    let mut bytes = vec![0; 8 * CHUNK];
+    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut bytes);
+    fs::write(src.join("other.zip"), bytes).unwrap();
+    let p = dir.join("test.shd");
+    let c = cred("word group for test only", 0);
+    do_encrypt(&src, &p, &c, &opts()).unwrap();
+    let mut bytes = fs::read(&p).unwrap();
+    bytes[HEADER + 4 * (CHUNK + TAG)] ^= 1;
+    fs::write(&p, bytes).unwrap();
+    let o = open(&p, c.duplicate()).unwrap();
+    let out = dir.join("out");
+    fs::create_dir(&out).unwrap();
+    let sel = HashSet::from(["Docs/a.txt".to_string()]);
+    let err = extract_selected(&o, c, &sel, "Docs", &out, DecOpts::default()).unwrap_err();
+    assert!(has_code(&err, C_BAD), "{err}");
+    assert_eq!(fs::read_dir(out).unwrap().count(), 0);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn selective_extraction() {
     let dir = tmpdir();
     let (p, c) = sample(&dir);

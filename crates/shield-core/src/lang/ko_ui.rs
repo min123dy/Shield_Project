@@ -115,6 +115,8 @@ pub static T: crate::i18n::Table = &[
     ("v.shred_ack", "원본 파쇄는 되돌릴 수 없다는 것을 압니다."),
     ("v.shred_limits", "SSD·USB·클라우드 폴더·섀도 복사본에서는 물리적 삭제를 보장할 수 없습니다."),
     ("v.compression", "압축 강도"),
+    ("v.serpent", "본문에 Serpent-256-CTR 추가 (형식 v3)"),
+    ("v.serpent_hint", "Shield 3.3.0 이상에서만 열립니다. 처리 시간이 늘어나며 비밀번호 보호 수준은 같습니다."),
     ("v.compression_hint", "자동은 크기와 메모리를 보고 LZMA2 또는 Zstandard를 고릅니다."),
     ("v.wipe_after", "파쇄 뒤 여유 공간 덮어쓰기 (오래 걸림)"),
     ("v.include_streams", "숨은 데이터 스트림(ADS)도 묻지 않고 파쇄"),

@@ -314,7 +314,7 @@ impl MgrApp {
             (t("i.version"), format!("Shield v{}", m.version)),
             (t("i.name"), crate::archive::display_name(&m.name).into_owned()),
             (t("i.created"), date(created)),
-            (t("i.aead"), "XChaCha20-Poly1305".into()),
+            (t("i.aead"), m.suite().map(|s| s.name()).unwrap_or("?").into()),
             (t("i.kdf"), tf("i.kdf_val", &[&human(m.kdf_mem_kib as u64 * 1024), &m.kdf_lanes])),
             (t("i.hash"), "SHA3-512".into()),
             (t("i.comp"), format!("{comp}{stored}")),

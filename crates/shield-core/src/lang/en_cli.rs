@@ -114,6 +114,7 @@ pub static T: crate::i18n::Table = &[
     ("cli.o_passes", "overwrite passes (default from the settings)"),
     ("cli.o_wipe_free", "with --shred: also overwrite the free space of those drives"),
     ("cli.o_strength", "compression"),
+    ("cli.o_serpent", "add Serpent-256-CTR to the payload (slower, requires Shield 3.3.0 or later)"),
     ("cli.o_include_streams", "also overwrite alternate data streams (Windows)"),
     ("cli.o_into", "folder inside the container"),
     ("cli.o_overwrite", "replace entries that already exist"),

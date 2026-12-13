@@ -74,6 +74,8 @@ Shield X.Y.Z - 파일 암호화 (XChaCha20-Poly1305, Argon2id)
   --wipe-free               --shred와 함께: 그 드라이브의 빈 공간도 덮어쓰기
   --strength auto|fast|balanced|max
                             압축
+  --serpent                 본문에 Serpent-256-CTR 추가 (더 느림, Shield 3.3.0
+                            이상 필요)
   --include-streams         대체 데이터 스트림도 덮어쓰기 (Windows)
   --allow-weak              경고가 있는 새 비밀번호(너무 짧음, 흔함, 키
                             파일만)도 사용. --yes로는 되지 않음

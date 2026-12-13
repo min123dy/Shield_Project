@@ -1,3 +1,20 @@
+SHIELD 3.3.0 tests and review
+=============================
+2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --workspace --release --locked
+  Windows 378 passed, 0 failed, 3 ignored by default
+  Linux   380 passed, 0 failed, 2 ignored by default
+Both passed cargo clippy --workspace --release --locked --all-targets -- -D warnings.
+Nautilus scripts passed 47 tests. Updated both CLI help snapshots for the new option and verified the changes.
+- The native SDK on each OS verified and restored 3.2.0 v2, 3.3.0 v2 and v3 from the other OS byte for byte.
+  3.2.0 accepted the new default v2 and refused v3. Requesting serpent=True on 3.2.0 created no output.
+- Corrupting the final v3 tag left the destination empty on both systems.
+- Ran the Python example in both modes on each platform and linked the Linux C example against ABI 1.
+  Round-tripped 262145 bytes with the Linux static CLI in both modes and checked format and cipher in list --json.
+- See 09 and 11 for vector checks, selected extraction, key files, rekeying and dependency review.
+- These x86_64 checks exclude ARM64 and exhaustive interactive GUI testing.
+
 SHIELD 3.2.0 tests and review
 =============================
 2026-12-13 · Rust 1.99.1 · Windows x64 MSVC and WSL 1 Ubuntu 24.04 x86_64

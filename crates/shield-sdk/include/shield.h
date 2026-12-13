@@ -32,6 +32,9 @@ const char *shield_version(void);
    deletion. Encrypt a file or directory to a new file, decrypt into an
    existing directory, or authenticate a container without extracting it. */
 int32_t shield_encrypt_utf8(const char *source, const char *new_file, const shield_credentials *cred);
+/* Optional ABI 1 extension since 3.3.0. Writes v3 instead of v2.
+   Both formats use the same decrypt and verify functions. */
+int32_t shield_encrypt_serpent_utf8(const char *source, const char *new_file, const shield_credentials *cred);
 int32_t shield_decrypt_utf8(const char *container, const char *directory, const shield_credentials *cred);
 int32_t shield_verify_utf8(const char *container, const shield_credentials *cred);
 /* Read-only UTF-8 strings. Copy on the calling thread before the next operation

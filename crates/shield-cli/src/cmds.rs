@@ -105,6 +105,7 @@ pub fn encrypt(cx: &mut Ctx) -> R {
     let shred = cx.a.has("shred");
     let p = passes(cx)?;
     let mut o = Opts {
+        serpent: cx.a.has("serpent"),
         shred_src: shred,
         passes: p,
         wipe_free_after: cx.a.has("wipe-free"),
@@ -157,13 +158,15 @@ pub fn decrypt(cx: &mut Ctx) -> R {
 pub fn list(cx: &mut Ctx) -> R {
     let src = PathBuf::from(&cx.a.items[0]);
     let s = cx.existing()?;
-    let (entries, total) = run(cx, || container::open(&src, s.cred()).map(|o| (o.entries, o.total)))?;
+    let opened = run(cx, || container::open(&src, s.cred()))?;
+    let (entries, total, version) = (opened.entries, opened.total, opened.meta.version);
+    let suite = opened.meta.suite()?.name();
     if cx.o.json {
         let e: Vec<_> = entries
             .iter()
             .map(|e| json!({ "name": e.name.as_str(), "dir": e.is_dir, "size": e.size, "mtime": e.mtime.and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()) }))
             .collect();
-        cx.o.result("", json!({ "entries": e, "total": total }));
+        cx.o.result("", json!({ "entries": e, "total": total, "format": version, "cipher": suite }));
     } else {
         for e in &entries {
             let size = if e.is_dir { "-".to_string() } else { crate::ui_fmt::human(e.size) };
@@ -171,6 +174,7 @@ pub fn list(cx: &mut Ctx) -> R {
             // 3.1.0 #4: direction-control characters printed as <U+202E> (the JSON keeps the real name)
             println!("{size:>10}  {}{}", crate::archive::display_name(e.name.as_str()), if e.is_dir { "/" } else { "" });
         }
+        cx.o.info(&format!("Shield v{version} · {suite}"));
         cx.o.info(&tf("cli.list_total", &[&entries.len(), &crate::ui_fmt::human(total)]));
     }
     Ok(())
