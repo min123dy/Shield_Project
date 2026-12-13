@@ -91,7 +91,7 @@ pub const GATE_REKEY: u8 = 3;
 
 /// The one password check (`password::check_new`) for a new credential of this window.
 pub fn new_cred_check(pw: &SecretBuf, pw2: &SecretBuf, pim: u32, kfs: &[PathBuf]) -> crate::password::Check {
-    check_new_password(pw.as_str(), Some(pw.ct_eq(pw2)), pw.overflow, pim, !kfs.is_empty())
+    check_new_password(pw.as_str(), Some(pw.ct_eq(pw2)), pw.overflow || pw2.overflow, pim, !kfs.is_empty())
 }
 
 /// What blocks a new credential (encrypt and rekey). Weak but usable passwords are not here:
@@ -176,6 +176,10 @@ impl EncApp {
         self.job.is_some() || self.wipe.busy()
     }
 
+    pub fn form_enabled(&self) -> bool {
+        !self.busy() && self.pending.is_none() && !self.wipe.confirming() && !self.sh.gate_pending()
+    }
+
     /// A .shd file is the container to decrypt / rekey; anything else joins the items to encrypt.
     pub fn select(&mut self, p: PathBuf) {
         if self.tab == Tab::Disk {
@@ -199,6 +203,7 @@ impl EncApp {
             self.selected = Some(p);
         } else if !self.items.contains(&p) {
             self.items.push(p);
+            self.shred_ack = false;
         }
     }
 
@@ -224,6 +229,9 @@ impl EncApp {
         self.new_pw2.clear();
         self.recent.clear();
         self.pending = None;
+        self.shred_ack = false;
+        self.kf_only_ack = false;
+        self.new_kf_only_ack = false;
     }
 
     pub(crate) fn spawn(&mut self, title: &'static str, stages: Vec<u8>, f: impl FnOnce() -> R<String> + Send + 'static) {
@@ -408,7 +416,7 @@ impl EncApp {
             self.clear_secrets();
             self.sh.install_update(ctx);
         }
-        if !self.busy() {
+        if self.form_enabled() && ev.lock.is_none() {
             for p in ev.dropped {
                 self.select(p);
             }
@@ -417,7 +425,6 @@ impl EncApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.sh.msg(false, t("shell.busy_close"));
         }
-        self.sh.clipboard_after_paste(ctx, &mut [&mut self.pw, &mut self.pw2, &mut self.new_pw, &mut self.new_pw2]);
         // remembered pass count (3.0.0 §3): only a choice the user made, never below the protected default
         let ui = &mut self.sh.set.ui;
         if self.passes != crate::ui_prefs::passes_floor(ui.enc_passes, self.sh.set.shred_passes) {

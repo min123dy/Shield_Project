@@ -1,3 +1,23 @@
+SHIELD 3.2.0 tests and review
+=============================
+2026-12-13 · Rust 1.99.1 · Windows x64 MSVC and WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --workspace --release --locked
+  Windows 373 passed, 0 failed, 3 ignored by default
+  Linux   375 passed, 0 failed, 2 ignored by default
+Both platforms passed cargo clippy --workspace --release --locked --all-targets -- -D warnings.
+All 47 Nautilus integration checks passed. cargo audit --deny warnings and cargo deny passed with
+the documented exceptions. See 09_security_report.txt for the four advisories and five notices.
+
+Built and ran the C example against both libraries. Restored each platform's sample with the Python
+wrapper on the other OS and compared the bytes. Both native Python tests passed on both systems,
+covering invalid input, key files, normalization, collisions, preservation and damaged data.
+An initial Windows directory rename failed. After adding bounded retry behavior and regression
+coverage, we reran the complete suite including Korean names and empty folders.
+
+GUI coverage used frame tests. Privileged installation, restart and ARM64 are outside this run.
+The network-dependent live_signed_update test is separate from the totals above. See 02_build.txt.
+
 SHIELD 3.1.1 test and security review
 =====================================
 2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64

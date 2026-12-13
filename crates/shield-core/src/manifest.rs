@@ -3,7 +3,7 @@
 
 use crate::i18n::tf;
 use crate::progress::*;
-use crate::sysinfo::{entry_kind_at, file_id, final_path, list_dir_held, open_dir_at, open_dir_held, open_file_at, open_no_follow, EntryKind, FileId};
+use crate::sysinfo::{entry_kind_at, file_id, final_path, list_dir_held, open_dir_at, open_dir_held, open_file_at, open_regular, EntryKind, FileId};
 use sha3::{Digest, Sha3_512};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -54,7 +54,7 @@ impl<Rd> HashingReader<Rd> {
 impl<Rd: Read> Read for HashingReader<Rd> {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
         if cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, cancelled_msg()));
+            return Err(crate::engine::cancelled_io());
         }
         let n = self.inner.read(b)?;
         self.h.update(&b[..n]);
@@ -89,7 +89,7 @@ impl Manifest {
 
     /// Opens a listed file for reading and confirms it is still the same, unchanged object.
     pub fn open_checked(r: &FileRec) -> R<File> {
-        let f = open_no_follow(&r.path, false).map_err(|x| format!("{}: {x}", r.path.display()))?;
+        let f = open_regular(&r.path).map_err(|x| format!("{}: {x}", r.path.display()))?;
         let id = file_id(&f).map_err(e)?;
         let md = f.metadata().map_err(e)?;
         if id.vol != r.id.vol || id.idx != r.id.idx || md.len() != r.size || md.modified().ok() != r.mtime {
@@ -123,6 +123,9 @@ pub fn compare(want: &Digests, want_dirs: &BTreeSet<String>, got: &Digests, got_
             Some((sz, g)) if sz == size && crate::password::ct_eq(g, h) => {}
             _ => return fail(tf("man.content_differs", &[&name])),
         }
+    }
+    if got_dirs.len() != want_dirs.len() {
+        return fail(tf("man.count_mismatch", &[&want_dirs.len(), &got_dirs.len()]));
     }
     if let Some(d) = want_dirs.iter().find(|d| !got_dirs.contains(*d)) {
         return fail(tf("man.dir_missing", &[&d]));
@@ -191,6 +194,11 @@ fn walk(p: &Path, name: &str, m: &mut Manifest, at: At<'_>) -> R<()> {
         m.skipped += 1;
         return Ok(());
     }
+    // Refuse unrepresentable names before packing or descending further. Otherwise a lossy
+    // name or excessive depth could survive until verification, after a very large scan.
+    if p.file_name().is_some_and(|n| n.to_str().is_none()) || (!name.is_empty() && !crate::archive::entry_ok(name)) {
+        return Err(tf("arc.unsafe_path", &[&crate::archive::display_name(name)]));
+    }
     if m.files.len() as u64 + m.dirs.len() as u64 >= crate::format::MAX_FILES {
         return Err(tf("man.too_many", &[&crate::format::MAX_FILES]));
     }
@@ -235,7 +243,7 @@ fn walk(p: &Path, name: &str, m: &mut Manifest, at: At<'_>) -> R<()> {
         drop(held);
     } else {
         let f = match &at {
-            At::Top => open_no_follow(p, false),
+            At::Top => open_regular(p),
             At::In { dir, name: n, .. } => open_file_at(dir, n, p),
         }
         .map_err(|x| format!("{}: {x}", p.display()))?;
@@ -269,7 +277,7 @@ fn walk(p: &Path, name: &str, m: &mut Manifest, at: At<'_>) -> R<()> {
 /// the whole shred (the encrypted result stays; nothing is overwritten).
 fn recheck_roots(m: &Manifest) -> Result<(), String> {
     for r in &m.files {
-        let f = open_no_follow(&r.path, false).map_err(|x| format!("{}: {x}", r.path.display()))?;
+        let f = open_regular(&r.path).map_err(|x| format!("{}: {x}", r.path.display()))?;
         let real = real_of(&f).map_err(|x| format!("{}: {x}", r.path.display()))?;
         if !m.roots.iter().any(|root| real.starts_with(root)) {
             return Err(r.path.display().to_string());
@@ -375,6 +383,20 @@ mod tests {
         // the running total is checked against MAX_TOTAL: start just below the limit
         let mut near = Manifest { total: crate::format::MAX_TOTAL - 1, ..Default::default() };
         assert!(Manifest::scan(&d, "", &mut near).is_err(), "total above MAX_TOTAL is refused at scan time");
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn scan_rejects_unrestorable_paths_before_compression() {
+        let d = tdir();
+        let src = d.join("file.txt");
+        fs::write(&src, b"source").unwrap();
+        let mut m = Manifest::default();
+        let prefix = vec!["folder"; crate::archive::MAX_DEPTH].join("/");
+        assert!(Manifest::scan(&src, &prefix, &mut m).is_err());
+        assert!(Manifest::scan_named(&src, "", "CON", &mut m).is_err());
+        assert!(m.files.is_empty());
+        assert!(compare(&Digests::new(), &BTreeSet::new(), &Digests::new(), &BTreeSet::from(["unexpected".into()])).is_err());
         let _ = fs::remove_dir_all(d);
     }
 

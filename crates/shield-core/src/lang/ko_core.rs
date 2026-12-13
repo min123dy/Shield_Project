@@ -164,6 +164,7 @@ pub static T: crate::i18n::Table = &[
     ("eng.wipe_failed", " · 여유 공간 덮어쓰기 실패: {}"),
     ("eng.move_failed", "풀린 결과를 옮길 수 없습니다: {}"),
     ("eng.no_name", "원래 이름이 비어 있거나 안전하지 않습니다."),
+    ("cont.no_extract_selection", "추출할 항목을 선택하세요."),
     ("eng.no_mem", "압축 해제에 필요한 메모리({})가 부족합니다."),
     ("eng.space_dec", "복호화"),
     ("eng.need_new", "새 비밀번호 또는 새 키 파일이 필요합니다."),

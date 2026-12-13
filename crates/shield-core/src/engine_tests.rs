@@ -43,6 +43,45 @@ fn listing(dir: &Path) -> Vec<String> {
 }
 
 #[test]
+fn user_cancel_is_not_retried_by_standard_io() {
+    let mut attempts = 0;
+    let mut reader = std::io::repeat(1).take(1);
+    let mut sink = CancelWrite(&mut attempts);
+    assert!(is_cancel(&io::copy(&mut reader, &mut sink).unwrap_err().to_string()));
+    assert_eq!(attempts, 1);
+
+    struct CancelWrite<'a>(&'a mut usize);
+    impl Write for CancelWrite<'_> {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            *self.0 += 1;
+            assert_eq!(*self.0, 1, "cancelled writes must not be retried");
+            Err(cancelled_io())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn bundle_names_are_unique_before_and_after_sanitizing() {
+    let inputs = ["a.txt", "Ａ.txt", "a_b.txt", "a\u{202e}b.txt"].map(PathBuf::from);
+    let names = top_names(&inputs).unwrap();
+    assert_eq!(names, ["a.txt", "Ａ (2).txt", "a_b.txt", "a\u{202e}b (2).txt"]);
+}
+
+#[test]
+fn invalid_move_destination_never_moves_the_input() {
+    let dir = tmpdir();
+    let file = dir.join("a.txt");
+    fs::write(&file, b"keep").unwrap();
+    assert!(move_out(&file, &dir, "sub/file.txt", false).is_err());
+    assert!(move_out(&file, &dir, "NUL", false).is_err());
+    assert_eq!(fs::read(&file).unwrap(), b"keep");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn file_folder_empty_and_hangul_roundtrip() {
     let dir = tmpdir();
     let src = dir.join("문서 폴더");
@@ -519,9 +558,10 @@ fn several_items_or_a_renamed_folder_come_out_in_a_folder_named_after_the_archiv
     // several files, archive renamed after encryption: the folder takes the archive's name
     let many = dir.join("first.shd");
     do_encrypt_many(&[a.clone(), b.clone()], &many, &c, &opts()).unwrap();
-    let trip = dir.join("trip.shd");
+    let trip = dir.join("trip.SHD");
     fs::rename(&many, &trip).unwrap();
-    dec(&trip, &out, &c).unwrap();
+    let (first, _) = do_decrypt_with_path(&trip, &out, &c, DecOpts::default()).unwrap();
+    assert_eq!(first, out.join("trip"));
     assert_eq!(fs::read(out.join("trip").join("a.txt")).unwrap(), b"A");
     assert_eq!(fs::read(out.join("trip").join("b.txt")).unwrap(), b"B");
     assert!(!out.join("first").exists());
@@ -549,7 +589,8 @@ fn several_items_or_a_renamed_folder_come_out_in_a_folder_named_after_the_archiv
     assert!(!out.join("x").exists());
 
     // taken names get the usual suffix, nothing is overwritten
-    dec(&trip, &out, &c).unwrap();
+    let (second, _) = do_decrypt_with_path(&trip, &out, &c, DecOpts::default()).unwrap();
+    assert_eq!(second, out.join("trip (decrypted)"));
     assert_eq!(fs::read(out.join("trip (decrypted)").join("a.txt")).unwrap(), b"A");
     let mut l = listing(&out);
     l.sort();

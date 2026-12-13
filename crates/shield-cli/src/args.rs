@@ -69,12 +69,29 @@ pub const COMMANDS: &[Spec] = &[
     ),
 ];
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 pub struct Args {
     pub cmd: String,
     pub items: Vec<String>,
     /// option -> values (flags have one empty value per use)
     pub opts: BTreeMap<String, Vec<String>>,
+}
+
+impl std::fmt::Debug for Args {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Args").field("cmd", &self.cmd).field("item_count", &self.items.len()).field("options", &self.opts.keys()).finish()
+    }
+}
+
+impl Drop for Args {
+    fn drop(&mut self) {
+        // Parsing errors and early returns can bypass Ctx::password entirely.
+        for option in ["password", "new-password"] {
+            if let Some(values) = self.opts.get_mut(option) {
+                zeroize::Zeroize::zeroize(values);
+            }
+        }
+    }
 }
 
 impl Args {
@@ -119,7 +136,7 @@ pub fn parse(argv: &[String]) -> Result<Args, ParseErr> {
 /// with `cli.ambiguous_arg` instead of silently becoming an option. Names after `--` are never
 /// options, so `shield encrypt -- *` is always safe.
 pub fn parse_with(argv: &[String], exists: &dyn Fn(&str) -> bool) -> Result<Args, ParseErr> {
-    let Some(cmd) = argv.first() else { return Ok(Args { cmd: "help".into(), ..Default::default() }) };
+    let Some(cmd) = argv.first() else { return Ok(Args { cmd: "help".into(), items: vec![], opts: BTreeMap::new() }) };
     let cmd = match cmd.as_str() {
         "-h" | "--help" | "-help" | "-?" | "/?" => "help",
         "-V" | "--version" => "version",
@@ -131,7 +148,7 @@ pub fn parse_with(argv: &[String], exists: &dyn Fn(&str) -> bool) -> Result<Args
         let scan = if cmd == "gui" { &argv[1..argv.len().min(2)] } else { &argv[1..] };
         let opts: Vec<&String> = scan.iter().take_while(|x| *x != "--").collect();
         if opts.iter().any(|x| HELP_FLAGS.contains(&x.as_str())) {
-            let mut a = Args { cmd: "help".into(), items: vec![cmd.to_string()], ..Default::default() };
+            let mut a = Args { cmd: "help".into(), items: vec![cmd.to_string()], opts: BTreeMap::new() };
             for (i, x) in opts.iter().enumerate() {
                 let lang = x.strip_prefix("--lang=").map(str::to_string).or_else(|| (*x == "--lang").then(|| opts.get(i + 1).map(|v| v.to_string())).flatten());
                 if let Some(l) = lang {
@@ -148,7 +165,7 @@ pub fn parse_with(argv: &[String], exists: &dyn Fn(&str) -> bool) -> Result<Args
     if s.3 {
         sets.push(NEW_CRED);
     }
-    let mut a = Args { cmd: cmd.to_string(), ..Default::default() };
+    let mut a = Args { cmd: cmd.to_string(), items: vec![], opts: BTreeMap::new() };
     let mut it = argv[1..].iter();
     let mut only_items = cmd == "gui";
     while let Some(x) = it.next() {
@@ -165,7 +182,7 @@ pub fn parse_with(argv: &[String], exists: &dyn Fn(&str) -> bool) -> Result<Args
         }
         let (o, inline) = if let Some(long) = x.strip_prefix("--") {
             let (n, v) = match long.split_once('=') {
-                Some((n, v)) => (n, Some(v.to_string())),
+                Some((n, v)) => (n, Some(v)),
                 None => (long, None),
             };
             (find(&sets, n, None).ok_or(("cli.unknown_opt", opt_shown(x)))?, v)
@@ -175,7 +192,7 @@ pub fn parse_with(argv: &[String], exists: &dyn Fn(&str) -> bool) -> Result<Args
             (find(&sets, "", Some(c)).ok_or(("cli.unknown_opt", opt_shown(x)))?, None)
         };
         let v = match (o.1, inline) {
-            (true, Some(v)) => v,
+            (true, Some(v)) => v.to_string(),
             (true, None) => it.next().cloned().ok_or(("cli.needs_value", format!("--{}", o.0)))?,
             (false, Some(_)) => return Err(("cli.no_value", format!("--{}", o.0))),
             (false, None) => String::new(),
@@ -272,6 +289,8 @@ mod tests {
 
     #[test]
     fn errors_never_repeat_an_option_value() {
+        let a = p(&["rekey", "a.shd", "--password", "Secret-123", "--new-password=Secret-456"]).unwrap();
+        assert!(!format!("{a:?}").contains("Secret"));
         let e = p(&["decrypt", "a.shd", "--pasword=Secret-123"]).unwrap_err();
         assert_eq!(e, ("cli.unknown_opt", "--pasword".to_string()));
         let e = p(&["decrypt", "a.shd", "--reveal=Secret-123"]).unwrap_err();

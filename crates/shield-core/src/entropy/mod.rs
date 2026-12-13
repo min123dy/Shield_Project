@@ -69,6 +69,13 @@ static DISABLED: AtomicU64 = AtomicU64::new(0);
 /// console program never collects them unless the GUI turned it on.
 static GUI: AtomicBool = AtomicBool::new(false);
 static SLOW_RUNNING: AtomicBool = AtomicBool::new(false);
+static BACKGROUND_DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// Embedded libraries must not leave a polling thread behind in the host.
+/// Every draw still requires fresh OS randomness.
+pub fn disable_background() {
+    BACKGROUND_DISABLED.store(true, Ordering::Release);
+}
 /// Pointer events mixed in (GUI).
 pub static SAMPLES: AtomicU64 = AtomicU64::new(0);
 /// Conservative pointer score (see `mix_mouse`).
@@ -192,13 +199,16 @@ pub fn slow_poll() {
 
 /// Starts one background slow poll (non-blocking; a failure is simply ignored).
 pub fn start_background() {
-    if SLOW_RUNNING.swap(true, Ordering::AcqRel) {
+    if BACKGROUND_DISABLED.load(Ordering::Acquire) || SLOW_RUNNING.swap(true, Ordering::AcqRel) {
         return;
     }
-    let _ = std::thread::Builder::new().name("entropy-poll".into()).spawn(|| {
+    let worker = std::thread::Builder::new().name("entropy-poll".into()).spawn(|| {
         slow_poll();
         SLOW_RUNNING.store(false, Ordering::Release);
     });
+    if worker.is_err() {
+        SLOW_RUNNING.store(false, Ordering::Release);
+    }
 }
 
 /// Hashes one pointer position (+ timestamps) into the pool (GUI, own window only). The credit

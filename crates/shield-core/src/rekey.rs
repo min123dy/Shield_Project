@@ -37,7 +37,14 @@ pub fn do_change_password(path: &Path, old: &Cred, new: &Cred) -> R<String> {
         return Err(t("eng.need_new").into());
     }
     let _lock = lock_container(path, Mode::Exclusive)?; // held until the old slot is destroyed
+    let checked = crate::container::open_regular(path)?;
+    let expected = sysinfo::file_id(&checked).map_err(e)?;
     let mut f = OpenOptions::new().read(true).write(true).open(path).map_err(e)?;
+    let actual = sysinfo::file_id(&f).map_err(e)?;
+    if actual.special || actual.vol != expected.vol || actual.idx != expected.idx {
+        return Err(t("eng.changed_meanwhile").into());
+    }
+    drop(checked);
     let h = read_header(&mut f, old)?;
     let spare = 1 - h.slot_idx;
     let new_slot = make_slot(new, &h.dek)?;
@@ -100,7 +107,7 @@ pub fn do_full_rekey(path: &Path, old: &Cred, new: &Cred, passes: Passes) -> R<S
     let before = stamp(path)?;
     let dir = parent_dir(path);
     set_stage(ST_DECRYPT);
-    let mut f = File::open(path).map_err(e)?;
+    let mut f = crate::container::open_regular(path)?;
     let h = read_header(&mut f, old)?;
     sysinfo::require_space(&dir, h.meta.real_len.saturating_mul(2).saturating_add(64 << 20), t("eng.space_rekey"))?;
     let st = SecTemp::create(&dir).map_err(e)?;
@@ -111,7 +118,9 @@ pub fn do_full_rekey(path: &Path, old: &Cred, new: &Cred, passes: Passes) -> R<S
     let mut st = hw.w;
     st.flush().map_err(e)?;
     let len = st.len();
-    archive::inspect(&mut st, len)?;
+    let listing = archive::inspect(&mut st, len)?;
+    archive::check_against_meta(&listing, &h.meta)?;
+    drop(listing);
     st.seek(SeekFrom::Start(0)).map_err(e)?;
 
     set_stage(ST_ENCRYPT);
@@ -125,7 +134,7 @@ pub fn do_full_rekey(path: &Path, old: &Cred, new: &Cred, passes: Passes) -> R<S
     set_stage(ST_VERIFY);
     let mut g = File::open(&part.path).map_err(e)?;
     let vh = read_header(&mut g, new).map_err(|x| tf("eng.rekey_verify", &[&x]))?;
-    if !crate::password::ct_eq(&vh.dek[..], &nh.dek[..]) {
+    if vh.meta != nh.meta || !crate::password::ct_eq(&vh.dek[..], &nh.dek[..]) {
         return Err(tf("eng.rekey_verify", &[&t("eng.key_differs")]));
     }
     let mut hw2 = HashWriter { w: io::sink(), h: Sha3_512::new() };
@@ -138,6 +147,7 @@ pub fn do_full_rekey(path: &Path, old: &Cred, new: &Cred, passes: Passes) -> R<S
     if stamp(path)? != before {
         return Err(t("eng.changed_meanwhile").into());
     }
+    check_cancel()?;
     set_stage(ST_REPLACE);
     let shred_warn = crate::wipe::replace_and_shred(&part.path, path, passes)?;
     part.keep();

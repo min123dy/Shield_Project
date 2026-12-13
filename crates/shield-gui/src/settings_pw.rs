@@ -28,6 +28,7 @@ pub struct AuthUi {
     pub new1: SecretBuf,
     pub new2: SecretBuf,
     rx: Option<mpsc::Receiver<Done>>,
+    remove_requested: bool,
     /// The create / change button was pressed: reasons are shown even for empty fields.
     tried: bool,
     /// The unlock button was pressed with an empty field.
@@ -37,6 +38,9 @@ pub struct AuthUi {
 
 impl AuthUi {
     pub fn clear(&mut self) {
+        // A late worker result must never unlock a window after it was locked.
+        self.rx = None;
+        self.remove_requested = false;
         self.pw.clear();
         self.new1.clear();
         self.new2.clear();
@@ -46,7 +50,11 @@ impl AuthUi {
     }
 
     pub fn busy(&self) -> bool {
-        self.rx.is_some()
+        self.rx.is_some() || self.remove_requested
+    }
+
+    pub fn sensitive(&self) -> bool {
+        self.busy() || !self.pw.is_empty() || !self.new1.is_empty() || !self.new2.is_empty()
     }
 
     fn run(&mut self, f: impl FnOnce() -> Done + Send + 'static) {
@@ -58,27 +66,43 @@ impl AuthUi {
     }
 
     /// Results of the worker (called every frame by the shell).
-    pub fn poll(&mut self, set: &mut Settings, unlocked: &mut Option<Unlocked>, status: &mut String, ok: &mut bool) {
-        let Some(rx) = &self.rx else { return };
-        let Ok(d) = rx.try_recv() else { return };
+    pub fn poll(&mut self, set: &mut Settings, unlocked: &mut Option<Unlocked>, base: &Settings, path: &std::path::Path) -> Option<Result<(bool, &'static str), String>> {
+        if std::mem::take(&mut self.remove_requested) {
+            let u = unlocked.take()?;
+            let mut candidate = set.clone();
+            self.clear();
+            return Some(settings_auth::clear_password(&mut candidate, &u)
+                .and_then(|_| candidate.save_merged(base, path, Some(&u)))
+                .map(|saved| {
+                    *set = saved;
+                    (true, t("set.pw_removed"))
+                }));
+        }
+        let d = match self.rx.as_ref()?.try_recv() {
+            Ok(d) => d,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.clear();
+                return Some(Err(crate::job::panic_msg()));
+            }
+        };
         self.rx = None;
-        let r = match d {
+        Some(match d {
             Done::Unlocked(Ok(u)) => {
                 *unlocked = Some(u);
-                Ok(t("set.pw_unlocked").to_string())
+                Ok((false, t("set.pw_unlocked")))
             }
             Done::Set(Ok((auth, u))) => {
-                set.auth = auth;
-                let r = set.save_unlocked(&u).map(|_| t("set.pw_saved").to_string());
-                *unlocked = Some(u);
-                r
+                let mut candidate = set.clone();
+                candidate.auth = auth;
+                candidate.save_merged(base, path, Some(&u)).map(|saved| {
+                    *set = saved;
+                    *unlocked = Some(u);
+                    (true, t("set.pw_saved"))
+                })
             }
             Done::Unlocked(Err(e)) | Done::Set(Err(e)) => Err(e),
-        };
-        (*ok, *status) = match r {
-            Ok(m) => (true, m),
-            Err(e) => (false, e),
-        };
+        })
     }
 
     /// The password section at the top of Settings > Security.
@@ -133,9 +157,8 @@ impl AuthUi {
                     }
                     self.unlock_tried = false;
                     let s = set.clone();
-                    let pw = self.pw.normalized();
-                    self.pw.clear();
-                    self.run(move || Done::Unlocked(settings_auth::unlock(&s, &pw)));
+                    let pw = self.pw.take();
+                    self.run(move || Done::Unlocked(pw.and_then(|p| settings_auth::unlock(&s, &p))));
                 }
             }
             (Some(_), true) => {
@@ -153,13 +176,7 @@ impl AuthUi {
                             self.try_new(set, unlocked, true);
                         }
                         if ui.button(t("set.pw_remove")).on_hover_text(t("set.pw_remove_hint")).clicked() {
-                            if let Some(u) = unlocked.as_ref() {
-                                if settings_auth::clear_password(set, u).is_ok() {
-                                    // saved by the shell with the unlock (protected text changed)
-                                    let _ = set.save_unlocked(u);
-                                }
-                            }
-                            *unlocked = None;
+                            self.remove_requested = true;
                         }
                     });
                 });
@@ -182,7 +199,7 @@ impl AuthUi {
     fn check(&self) -> crate::password::Check {
         let user = crate::password::user_name();
         let rules = crate::password::Rules { has_keyfile: false, min_len: 0, user: &user };
-        crate::password::check_new(self.new1.as_str(), Some(self.new1.ct_eq(&self.new2)), self.new1.overflow, rules)
+        crate::password::check_new(self.new1.as_str(), Some(self.new1.ct_eq(&self.new2)), self.new1.overflow || self.new2.overflow, rules)
     }
 
     /// Why the new password can't be used (empty = usable).
@@ -207,9 +224,9 @@ impl AuthUi {
 
     fn set_new(&mut self, set: &Settings, current: Option<Unlocked>) {
         let mut s = set.clone();
-        let pw = self.new1.normalized();
+        let pw = self.new1.take();
         self.clear();
-        self.run(move || Done::Set(settings_auth::set_password(&mut s, &pw, current.as_ref()).map(|u| (s.auth.clone(), u))));
+        self.run(move || Done::Set(pw.and_then(|p| settings_auth::set_password(&mut s, &p, current.as_ref())).map(|u| (s.auth.clone(), u))));
     }
 }
 
@@ -222,6 +239,32 @@ mod tests {
         u.new1.push_str(a);
         u.new2.push_str(b);
         u
+    }
+
+    #[test]
+    fn a_lock_drops_pending_results_and_a_disconnected_worker_reports_failure() {
+        let mut u = AuthUi::default();
+        let (tx, rx) = mpsc::channel();
+        u.rx = Some(rx);
+        assert!(u.sensitive());
+        u.clear();
+        assert!(tx.send(Done::Unlocked(Err(String::new()))).is_err());
+        assert!(!u.sensitive());
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        u.rx = Some(rx);
+        let r = u.poll(&mut Settings::default(), &mut None, &Settings::default(), std::path::Path::new(""));
+        assert!(matches!(r, Some(Err(_))));
+        assert!(!u.busy());
+    }
+
+    #[test]
+    fn an_overflowing_confirmation_is_never_accepted_as_a_matching_prefix() {
+        let password = "a".repeat(crate::harden::SECRET_CAP);
+        let mut u = ui_with(&password, &password);
+        u.new2.push_str("b");
+        assert!(u.new2.overflow);
+        assert!(!u.new_problems().is_empty());
     }
 
     #[test]

@@ -236,6 +236,8 @@ pub static T: crate::i18n::Table = &[
     ("m.add", "Add"),
     ("m.overwrite_add", "Overwrite and add"),
     ("m.remove_note", "These entries (for folders, everything in them) are removed from the container. This cannot be undone."),
+    ("m.locked_finished", "The operation finished while locked. Open the container again to see its contents."),
+    ("m.locked_failed", "The operation did not finish successfully while locked. Check the result before retrying."),
     ("m.drop_add", "Drop files or folders to add them to the folder shown."),
     ("m.drop_open", "Double-click or drop a .shd file to open it."),
     ("job.open", "Open container"),

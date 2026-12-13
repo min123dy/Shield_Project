@@ -1,4 +1,4 @@
-# Shield release build (3.1.0 #2): building and signing are separate jobs.
+# Shield 3.2 release build. Building and signing are separate jobs.
 #
 #   audit           cargo audit --deny warnings, cargo deny (no secrets); signing-key topology is
 #                   optional hardening, not a build/release prerequisite (docs/07)
@@ -42,11 +42,24 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-24.04
+    outputs:
+      existing: ${{ steps.release.outputs.existing }}
     steps:
+      - name: Check whether the tag already has a manually published release
+        id: release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          if jq -e --arg tag "$GITHUB_REF_NAME" 'any(.[]; .tag_name == $tag)' <<< "$releases" >/dev/null; then
+            echo 'existing=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - name: cargo audit / cargo deny (pinned tool versions)
         run: |
-          cargo install --locked cargo-audit --version 0.22.2
+          cargo install --locked cargo-audit --version 0.23.0
           cargo install --locked cargo-deny --version 0.20.2
           cargo audit --deny warnings
           cargo deny --locked check advisories bans sources licenses
@@ -65,6 +78,7 @@ jobs:
 
   build-windows:
     needs: audit
+    if: needs.audit.outputs.existing != 'true'
     runs-on: windows-2022
     permissions:
       contents: read
@@ -76,15 +90,19 @@ jobs:
         run: cargo clippy --workspace --release --locked --all-targets -- -D warnings
       - name: Build (tests, programs)
         shell: pwsh
-        run: .\build.ps1 -Stage build -NoSign -RepoUrl "https://github.com/$env:GITHUB_REPOSITORY" -Variants msi,portable,console -BinDir "$env:RUNNER_TEMP\bin"
+        run: .\build.ps1 -Stage build -NoSign -RepoUrl "https://github.com/$env:GITHUB_REPOSITORY" -Variants msi,portable,console,sdk -BinDir "$env:RUNNER_TEMP\bin"
+      - name: Test the Windows SDK
+        shell: pwsh
+        run: python -B crates/shield-sdk/tests/test_sdk.py "$env:RUNNER_TEMP\bin\shield_sdk.dll"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: ${{ github.event_name == 'push' && vars.SHIELD_ATTESTATIONS != 'off' }}
-        with: { subject-path: "${{ runner.temp }}/bin/*.exe" }
+        with: { subject-path: "${{ runner.temp }}/bin/*" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: bin-windows, path: "${{ runner.temp }}/bin/", if-no-files-found: error }
 
   build-linux:
     needs: audit
+    if: needs.audit.outputs.existing != 'true'
     strategy:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
@@ -104,10 +122,12 @@ jobs:
       - name: clippy (warnings are errors; Linux-only code)
         run: cargo clippy --workspace --release --locked --all-targets -- -D warnings
       - name: Build (tests, programs, icons, static console)
-        run: ./build.sh --stage build --no-sign --repo "https://github.com/$GITHUB_REPOSITORY" --variants deb,appimage,console --bin-dir "$RUNNER_TEMP/bin"
+        run: ./build.sh --stage build --no-sign --repo "https://github.com/$GITHUB_REPOSITORY" --variants deb,appimage,console,sdk --bin-dir "$RUNNER_TEMP/bin"
+      - name: Test the Linux SDK
+        run: python3 -B crates/shield-sdk/tests/test_sdk.py "$RUNNER_TEMP/bin/libshield_sdk.so"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: ${{ github.event_name == 'push' && vars.SHIELD_ATTESTATIONS != 'off' }}
-        with: { subject-path: "${{ runner.temp }}/bin/shield*" }
+        with: { subject-path: "${{ runner.temp }}/bin/*" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: "bin-linux-${{ matrix.runner }}", path: "${{ runner.temp }}/bin/", if-no-files-found: error }
 
@@ -179,8 +199,8 @@ jobs:
         run: |
           $s = Join-Path $env:RUNNER_TEMP "sigs\bin-windows"
           if (Test-Path $s) { Copy-Item "$s\*.sig" "$env:RUNNER_TEMP\bin\" }
-          .\build.ps1 -Stage package -NoSign -RepoUrl "https://github.com/$env:GITHUB_REPOSITORY" -Variants msi,portable,console -NoUpx -BinDir "$env:RUNNER_TEMP\bin"
-          .\build.ps1 -Stage manifest -NoSign -RepoUrl "https://github.com/$env:GITHUB_REPOSITORY" -Variants msi,portable,console -BinDir "$env:RUNNER_TEMP\bin"
+          .\build.ps1 -Stage package -NoSign -RepoUrl "https://github.com/$env:GITHUB_REPOSITORY" -Variants msi,portable,console,sdk -NoUpx -BinDir "$env:RUNNER_TEMP\bin"
+          .\build.ps1 -Stage manifest -NoSign -RepoUrl "https://github.com/$env:GITHUB_REPOSITORY" -Variants msi,portable,console,sdk -BinDir "$env:RUNNER_TEMP\bin"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: dist-windows, path: dist/, if-no-files-found: error }
 
@@ -215,7 +235,7 @@ jobs:
           echo "$SHA  $RUNNER_TEMP/appimagetool" | sha256sum -c -
           chmod 0755 "$RUNNER_TEMP/appimagetool"
           echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
-          echo "VARIANTS=deb,appimage,console" >> "$GITHUB_ENV"
+          echo "VARIANTS=deb,appimage,console,sdk" >> "$GITHUB_ENV"
       - name: Package and manifest lines
         env:
           MATRIX_RUNNER: ${{ matrix.runner }}
@@ -224,8 +244,8 @@ jobs:
           [ -d "$s" ] && cp "$s"/*.sig "$RUNNER_TEMP/bin/"
           chmod 0755 "$RUNNER_TEMP/bin/"shield* || true
           r="https://github.com/$GITHUB_REPOSITORY"
-          ./build.sh --stage package --no-sign --repo "$r" --variants "${VARIANTS:-deb,console}" --bin-dir "$RUNNER_TEMP/bin"
-          ./build.sh --stage manifest --no-sign --repo "$r" --variants "${VARIANTS:-deb,console}" --bin-dir "$RUNNER_TEMP/bin"
+          ./build.sh --stage package --no-sign --repo "$r" --variants "${VARIANTS:-deb,console,sdk}" --bin-dir "$RUNNER_TEMP/bin"
+          ./build.sh --stage manifest --no-sign --repo "$r" --variants "${VARIANTS:-deb,console,sdk}" --bin-dir "$RUNNER_TEMP/bin"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: "dist-linux-${{ matrix.runner }}", path: dist/, if-no-files-found: error }
 

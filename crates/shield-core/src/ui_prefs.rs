@@ -27,7 +27,8 @@ pub const COORD_LIMIT: i32 = 30_000;
 
 impl WinPos {
     pub fn sane(self) -> bool {
-        self.x.abs() < COORD_LIMIT && self.y.abs() < COORD_LIMIT
+        let valid = |v: i32| v > -COORD_LIMIT && v < COORD_LIMIT;
+        valid(self.x) && valid(self.y)
     }
     pub fn code(self) -> String {
         format!("{},{}", self.x, self.y)
@@ -77,7 +78,7 @@ pub fn restore_position(saved: Option<WinPos>, w: i32, h: i32, title_h: i32, mon
     // at least a grabbable piece of the title bar: 48 x (title height / 2) pixels
     let need = 48.min(w as i64) * (title_h as i64 / 2).max(1);
     let m = monitors.iter().filter(|m| m.w > 0 && m.h > 0).max_by_key(|m| m.overlap(&title)).filter(|m| m.overlap(&title) >= need)?;
-    let clamp = |v: i32, lo: i32, len: i32, size: i32| if size >= len { lo } else { v.clamp(lo, lo + len - size) };
+    let clamp = |v: i32, lo: i32, len: i32, size: i32| v.clamp(lo, lo.saturating_add((len - size).max(0)));
     Some(WinPos { x: clamp(p.x, m.x, m.w, w), y: clamp(p.y, m.y, m.h, h) })
 }
 
@@ -225,6 +226,11 @@ mod tests {
 
     #[test]
     fn minimized_coordinates_are_never_used() {
+        assert_eq!(WinPos::parse("-2147483648,20"), None);
+        assert_eq!(WinPos::parse("10,-2147483648"), None);
+        let p = WinPos { x: 20, y: 20 };
+        let wide = RectPx { x: 10, w: i32::MAX, ..MON };
+        assert_eq!(restore_position(Some(p), 1040, 700, 31, &[wide]), Some(p));
         assert!(!WinPos { x: -32000, y: -32000 }.sane());
         assert_eq!(WinPos::parse("-32000,-32000"), None);
         assert_eq!(restore_position(Some(WinPos { x: -32000, y: -32000 }), 1040, 700, 31, &[MON]), None);

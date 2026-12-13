@@ -1,0 +1,15 @@
+[package]
+name = "shield-sdk"
+description = "Shield native library for embedding .shd file operations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "shield_sdk"
+crate-type = ["cdylib"]
+
+[dependencies]
+shield-core = { path = "../shield-core" }

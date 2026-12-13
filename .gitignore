@@ -2,6 +2,8 @@
 
 # build output
 /target/
+__pycache__/
+*.pyc
 /dist/
 /dist_old_*/
 /.wix/

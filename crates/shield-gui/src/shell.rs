@@ -122,6 +122,42 @@ impl Shell {
         }
     }
 
+    pub fn reset_preferences(&mut self, category: Option<Category>) {
+        let mut next = Settings::default();
+        if let Some(c) = category {
+            next = self.set.clone();
+            next.reset(c);
+        }
+        if self.unlocked.is_none() {
+            next.copy_protected_from(&self.set.file_view());
+        } else {
+            next.auth.clone_from(&self.set.auth);
+        }
+        self.set = next;
+        self.auth.clear();
+    }
+
+    pub fn settings_deleted(&mut self) {
+        self.set = Settings::default();
+        self.saved = self.set.clone();
+        self.dirty_since = None;
+        self.save_failed = None;
+        self.unlocked = None;
+        self.auth.clear();
+        self.msg(true, t("set.deleted"));
+    }
+
+    /// Discard a stale unlock, keeping unsaved changes to ordinary preferences.
+    pub fn refresh_protected(&mut self) {
+        self.unlocked = None;
+        self.auth.clear();
+        let disk = Settings::load_from(&self.settings_file);
+        self.saved.copy_protected_from(&disk);
+        self.set.copy_protected_from(&disk);
+        self.set.apply_entropy();
+        crate::entropy::set_mouse_enabled(self.set.mouse_entropy);
+    }
+
     /// Applies changed settings to this process right away (all windows of it).
     fn apply_settings(&mut self, ctx: &egui::Context) {
         let changed = self.applied.as_ref() != Some(&self.set);
@@ -203,10 +239,22 @@ impl Shell {
             Err(x) => {
                 // a protected value changed without the settings password: undo that part
                 if crate::i18n::has_code(&x, crate::settings_auth::C_NEED_PW) {
-                    let base = self.saved.clone();
-                    self.set.copy_protected_from(&base);
-                    self.set.apply_entropy();
-                    crate::entropy::set_mouse_enabled(self.set.mouse_entropy);
+                    self.refresh_protected();
+                    // Retry ordinary changes once, even if this is the closing frame.
+                    if self.set.file_view() != self.saved.file_view() {
+                        match self.set.save_merged(&self.saved, &self.settings_file, None) {
+                            Ok(m) => {
+                                self.set = m.clone();
+                                self.saved = m;
+                                self.save_failed = None;
+                            }
+                            Err(e) => {
+                                self.save_failed = Some(self.set.file_view());
+                                self.msg(false, e);
+                                return;
+                            }
+                        }
+                    }
                 } else {
                     self.save_failed = Some(self.set.file_view());
                 }
@@ -224,6 +272,10 @@ impl Shell {
         }
         self.gate_wait = Some(job);
         false
+    }
+
+    pub fn gate_pending(&self) -> bool {
+        self.gate_wait.is_some()
     }
 
     /// The question for `gate`; returns the job to start once the user continued.
@@ -261,12 +313,13 @@ impl Shell {
             let vp = i.viewport();
             (!i.events.is_empty() || i.pointer.delta() != egui::Vec2::ZERO, vp.minimized.unwrap_or(false), vp.focused.unwrap_or(true))
         });
-        if active {
-            self.last_act = Instant::now();
-        }
         let idle = Duration::from_secs(self.set.auto_lock_min as u64 * 60);
-        if has_secrets && self.last_act.elapsed() > idle {
+        let sensitive = has_secrets || self.unlocked.is_some() || self.auth.sensitive() || self.gate_pending();
+        // Check elapsed time before treating the first event after sleep as activity.
+        if sensitive && self.last_act.elapsed() >= idle {
             ev.lock = Some(LockReason::Idle);
+        }
+        if active || ev.lock.is_some() {
             self.last_act = Instant::now();
         }
         if minimized && !self.was_minimized && self.set.lock_on_minimize {
@@ -279,12 +332,30 @@ impl Shell {
         self.was_focused = focused;
         if ev.lock.is_some() {
             crate::entropy::clear_pool();
+            self.gate_wait = None;
             self.unlocked = None;
             self.auth.clear();
         }
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("shield_clear_paste"), self.set.clipboard_clear));
         self.updater.poll(ctx, self.set.update);
         self.updater.dialogs(ctx);
-        self.auth.poll(&mut self.set, &mut self.unlocked, &mut self.status, &mut self.ok);
+        if let Some(result) = self.auth.poll(&mut self.set, &mut self.unlocked, &self.saved, &self.settings_file) {
+            match result {
+                Ok((saved, msg)) => {
+                    if saved {
+                        self.saved = self.set.clone();
+                        self.save_failed = None;
+                    }
+                    self.msg(true, msg);
+                }
+                Err(e) => {
+                    if crate::i18n::has_code(&e, crate::settings_auth::C_NEED_PW) {
+                        self.refresh_protected();
+                    }
+                    self.msg(false, e);
+                }
+            }
+        }
         if self.updater.install_requested {
             ev.install = true;
         }
@@ -315,26 +386,35 @@ impl Shell {
         self.msg(true, m);
     }
 
-    /// Settings > Security > clear clipboard: empties it right after a password was pasted.
-    /// Linux has no clipboard API outside a toolkit (`sysinfo::clear_clipboard` is false there):
-    /// the window then overwrites the clipboard through egui with a single space.
-    pub fn clipboard_after_paste(&self, ctx: &egui::Context, bufs: &mut [&mut crate::harden::SecretBuf]) {
-        if !self.set.clipboard_clear {
-            return;
-        }
-        for b in bufs.iter_mut() {
-            if b.pasted {
-                if !crate::sysinfo::clear_clipboard() {
-                    ctx.output_mut(|o| o.copied_text = " ".into());
-                }
-                b.pasted = false;
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod link_tests {
+    #[test]
+    fn another_window_changing_password_relocks_but_keeps_ordinary_changes() {
+        use super::*;
+        let dir = std::env::temp_dir().join(format!("shield_shell_{}", crate::entropy::rand_hex().unwrap()));
+        let path = dir.join("settings.toml");
+        let mut other = Settings::default();
+        let old = crate::settings_auth::set_password(&mut other, b"old password", None).unwrap();
+        other.save_to_with(&path, Some(&old)).unwrap();
+        let mut sh = Shell::new(Settings::load_from(&path));
+        sh.settings_file = path.clone();
+        let current = crate::settings_auth::set_password(&mut other, b"current password", Some(&old)).unwrap();
+        other.auto_lock_min = 10;
+        other.save_to_with(&path, Some(&current)).unwrap();
+        sh.unlocked = Some(old);
+        sh.set.auto_lock_min = 30;
+        sh.set.show_hidden = true;
+        sh.save_if_needed(&egui::Context::default(), true);
+        assert!(sh.unlocked.is_none());
+        let saved = Settings::load_from(&path);
+        assert!(saved.show_hidden && saved.auto_lock_min == 10 && !saved.tampered);
+        assert_eq!(sh.saved.file_view(), saved);
+        assert_eq!(sh.set.file_view(), saved);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn links_never_reach_the_webbrowser_crate() {
         let ctx = eframe::egui::Context::default();

@@ -56,7 +56,7 @@ fn live_signed_update() {
     let Check::Available(release) = check_for(V, Some(kind)).unwrap() else { panic!("expected an update after {V}") };
     let state = tdir();
     let seen = state.join("seen");
-    let download = download_for(&release, &|_, _| {}, &|| false, V, Some(&seen)).unwrap();
+    let download = download_for(&release, &|_, _| {}, &|| false, V, &seen).unwrap();
     assert_eq!(download.kind, kind);
     assert!(crate::manifest2::load_seen(&seen).release_id > 0);
     let args: Vec<_> = args_of(&download.files);

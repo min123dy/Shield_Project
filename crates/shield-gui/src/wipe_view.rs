@@ -261,8 +261,13 @@ impl EncApp {
             }
             st.tried_empty = false;
             st.note = None;
-            let pw = st.buf.normalized();
-            st.buf.clear();
+            let pw = match st.buf.take() {
+                Ok(pw) => pw,
+                Err(e) => {
+                    st.note = Some(e);
+                    return;
+                }
+            };
             let set = self.sh.set.clone();
             let (tx, rx) = mpsc::channel();
             st.check = Some(rx);

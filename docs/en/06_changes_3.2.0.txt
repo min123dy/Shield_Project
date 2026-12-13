@@ -1,0 +1,28 @@
+SHIELD 3.2.0 changes
+====================
+Windows x64 · Linux x86_64
+
+C ABI 1 lets applications create, authenticate and extract Shield containers using the same header on
+both systems. The container format is unchanged. See crates/shield-sdk/README.md for integration details.
+
+1. File operations
+- Check metadata and restored names before finalizing a new container. Handle cancellation without
+  repeated interrupted reads. Count each verified byte once.
+- Keep absolute staging records and report directory enumeration failures. On Windows, transient
+  rename conflicts get up to 650 ms of retries without replacing a destination.
+- Detect changes while reading key files and refuse overlap with a rekey target.
+
+2. Windows, settings and CLI
+- Reserve separate output names in advance. --separate -o expects a directory even for one item.
+- The decrypt JSON output keeps output and adds path for the actual restored item.
+- Prevent background completion from revealing a locked file listing. Block changes behind confirmations.
+- Recheck the settings password under lock before deleting protected settings. Check the latest settings
+  before merging changes. Attempt to restore the previous key if saving fails.
+- Ignore incomplete trailing file manager path records.
+
+3. Updates
+- Serialize update history checks and writes. Report damaged history or failed writes. Recheck signed
+  release policy after download and before installation.
+- Use shield update --check from 3.1.1. Users of 3.0.0 or older builds with certificate errors can
+  verify the package signature with a trusted key and install it manually once. See 06_changes_3.1.1.txt.
+- Local Windows x64 and Linux x86_64 distributions include signed SDK archives in both manifests.

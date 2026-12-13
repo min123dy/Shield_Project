@@ -205,3 +205,78 @@ fn switched_off_by_the_environment_keeps_the_file_value() {
     assert_eq!(up.update, UpdateMode::Off);
     assert!(up.to_toml().contains("update = \"check\""));
 }
+
+#[test]
+fn merging_an_older_file_uses_validated_settings() {
+    let p = tmp();
+    std::fs::write(&p, "schema = 1\nallow_arg_secrets = true\nshow_hidden = true\n").unwrap();
+    let base = Settings::load_from(&p);
+    let mut s = base.clone();
+    s.ui_scale = 130;
+    let saved = s.save_merged(&base, &p, None).unwrap();
+    assert!(saved.protected_is_default() && saved.show_hidden);
+    assert_eq!(saved, Settings::load_from(&p));
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn failed_read_or_delete_preserves_the_existing_files() {
+    let p = tmp();
+    let invalid = [0xff, 0xfe];
+    std::fs::write(&p, invalid).unwrap();
+    let s = Settings::default();
+    assert!(s.save_merged(&s, &p, None).is_err());
+    assert!(s.save_to(&p).is_err());
+    assert_eq!(std::fs::read(&p).unwrap(), invalid);
+    std::fs::remove_file(&p).unwrap();
+    std::fs::create_dir(&p).unwrap();
+    let key = crate::settings_auth::key_path(&p);
+    std::fs::write(&key, b"existing").unwrap();
+    assert!(delete_file_with(&p, None).is_err());
+    assert_eq!(std::fs::read(&key).unwrap(), b"existing");
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn deleting_settings_requires_the_current_password_even_from_an_older_window() {
+    let p = tmp();
+    let mut s = Settings::default();
+    let old = crate::settings_auth::set_password(&mut s, b"first settings password", None).unwrap();
+    s.save_to_with(&p, Some(&old)).unwrap();
+    assert!(delete_file_with(&p, None).is_err());
+    let new = crate::settings_auth::set_password(&mut s, b"second settings password", Some(&old)).unwrap();
+    s.save_to_with(&p, Some(&new)).unwrap();
+    assert!(delete_file_with(&p, Some(&old)).is_err());
+    assert!(Settings::load_from(&p).auth.is_some());
+    delete_file_with(&p, Some(&new)).unwrap();
+    assert!(!p.exists() && !crate::settings_auth::key_path(&p).exists());
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn merged_settings_keep_other_windows_choices_and_the_saved_mac() {
+    let p = tmp();
+    let base = Settings::default();
+    let mut a = Settings { update: UpdateMode::Auto, ..Default::default() };
+    let u = crate::settings_auth::set_password(&mut a, b"save preferences", None).unwrap();
+    let disk = a.save_merged(&base, &p, Some(&u)).unwrap();
+    assert_eq!(disk, Settings::load_from(&p));
+    let mut b = disk.clone();
+    b.suppress(EnvKey::Update, "not available");
+    let mut next = disk.clone();
+    next.update = UpdateMode::Check;
+    next.save_merged(&disk, &p, Some(&u)).unwrap();
+    let mut theme = b.clone();
+    theme.theme = ThemePref::Dark;
+    let mut saved = theme.save_merged(&b, &p, None).unwrap();
+    assert_eq!(saved.update, UpdateMode::Off);
+    assert_eq!(saved.file_view().update, UpdateMode::Check);
+    assert_eq!(saved.file_view(), Settings::load_from(&p));
+    saved.reset(Category::Update);
+    assert_eq!(saved.file_view().update, UpdateMode::Off);
+    saved.copy_protected_from(&b);
+    assert_eq!(saved.file_view().update, UpdateMode::Auto);
+    saved.reset_protected();
+    assert!(saved.protected_is_default());
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}

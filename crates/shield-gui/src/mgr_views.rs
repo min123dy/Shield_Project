@@ -78,7 +78,7 @@ impl MgrApp {
             }
             let w = (ui.available_width() - 180.0).max(120.0);
             let r = ui.add(egui::TextEdit::singleline(&mut self.addr).desired_width(w).hint_text(t("m.addr_hint")));
-            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            if ui.is_enabled() && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 let p = PathBuf::from(self.addr.trim());
                 if p.is_dir() {
                     self.go(Some(p));
@@ -195,7 +195,7 @@ impl MgrApp {
         if self.pw.is_empty() && self.keyfiles.is_empty() {
             problems.push(t("p.need_pw").to_string());
         }
-        let enter = problems.is_empty() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let enter = ui.is_enabled() && problems.is_empty() && ui.memory(|m| m.has_focus(egui::Id::new("mpw"))) && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.horizontal(|ui| {
             if (action_button(ui, &problems, t("m.open")) || enter) && self.sh.gate(1) {
                 self.start_open();
@@ -390,7 +390,7 @@ impl MgrApp {
         let Some(c) = &self.confirm else { return };
         let (mut lines, label, exposure) = match c {
             Confirm::Add { clash, exposure, .. } => {
-                let mut l: Vec<String> = clash.iter().take(10).map(|c| tf("m.clash_item", &[c])).collect();
+                let mut l: Vec<String> = clash.iter().take(10).map(|c| tf("m.clash_item", &[&crate::archive::display_name(c)])).collect();
                 if clash.len() > 10 {
                     l.push(tf("m.and_more", &[&(clash.len() - 10)]));
                 }
@@ -403,7 +403,7 @@ impl MgrApp {
                 (l, if clash.is_empty() { t("m.add") } else { t("m.overwrite_add") }, exposure)
             }
             Confirm::Remove { sel, exposure } => {
-                let mut l: Vec<String> = sel.iter().take(10).cloned().collect();
+                let mut l: Vec<String> = sel.iter().take(10).map(|s| crate::archive::display_name(s).into_owned()).collect();
                 if sel.len() > 10 {
                     l.push(tf("m.and_more", &[&(sel.len() - 10)]));
                 }
@@ -439,7 +439,7 @@ impl MgrApp {
         }
         egui::TopBottomPanel::top("bar").show(ctx, |ui| {
             ui.add_space(3.0);
-            ui.add_enabled_ui(!self.busy(), |ui| self.top_bar(ui));
+            ui.add_enabled_ui(self.form_enabled(), |ui| self.top_bar(ui));
             ui.add_space(2.0);
         });
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
@@ -457,7 +457,7 @@ impl MgrApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             let m = leftover_banner(ui, &mut self.sh.leftovers);
             self.sh.apply_msg(m);
-            ui.add_enabled_ui(!self.busy(), |ui| match self.tab {
+            ui.add_enabled_ui(self.form_enabled(), |ui| match self.tab {
                 MTab::Help => {
                     egui::ScrollArea::vertical().show(ui, |ui| usage_view(ui, t("help.mgr_title"), crate::help::mgr_usage()));
                 }

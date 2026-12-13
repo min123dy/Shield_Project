@@ -129,7 +129,7 @@ fn kek_with(c: &Cred, salt: &[u8], cancel: &dyn Fn() -> bool) -> R<XChaCha20Poly
     let secret: Zeroizing<Vec<u8>> = Zeroizing::new(c.kf.as_ref().map(|k| k.to_vec()).unwrap_or_default());
     let salt = salt.to_vec();
     let (tx, rx) = std::sync::mpsc::channel::<R<Zeroizing<[u8; KEY]>>>();
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("shield-kdf".into())
         .spawn(move || {
             let _slot = slot;
@@ -154,6 +154,9 @@ fn kek_with(c: &Cred, salt: &[u8], cancel: &dyn Fn() -> bool) -> R<XChaCha20Poly
     loop {
         match rx.recv_timeout(std::time::Duration::from_millis(50)) {
             Ok(r) => {
+                // The SDK is synchronous. Don't let a successful return race
+                // with a worker still releasing its slot in the host process.
+                worker.join().map_err(|_| crate::job::panic_msg())?;
                 let out = r?;
                 return XChaCha20Poly1305::new_from_slice(&out[..]).map_err(e);
             }
@@ -418,7 +421,7 @@ impl Read for ChunkReader {
             return Ok(0);
         }
         if cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, cancelled_msg()));
+            return Err(crate::engine::cancelled_io());
         }
         let i = self.pos / CHUNK as u64;
         let off = (self.pos % CHUNK as u64) as usize;

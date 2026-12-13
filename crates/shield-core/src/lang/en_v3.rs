@@ -126,6 +126,7 @@ pub static T: crate::i18n::Table = &[
     ("set.pw_new", "New settings password"),
     ("set.pw_new2", "Confirm new settings password"),
     ("set.pw_saved", "Settings password saved."),
+    ("set.pw_removed", "Settings password removed. Protected settings are back at their defaults."),
     ("set.pw_unlocked", "Security settings unlocked."),
     ("set.pw_working", "Checking the password (Argon2id)…"),
     ("set.tampered", "The settings file was changed outside Shield: security settings were reset to their defaults and the settings password was removed."),

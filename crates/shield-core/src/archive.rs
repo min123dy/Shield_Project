@@ -223,6 +223,35 @@ pub struct Listing {
     pub dirs: u64,
 }
 
+/// A newly written container must be restorable as a whole before replacing any originals.
+/// The raw archive listing can be unique yet collide after extraction sanitizes the names.
+/// Older containers still open for selective recovery.
+pub(crate) fn check_restore_names(listing: &Listing) -> R<()> {
+    let mut names = HashMap::with_capacity(listing.entries.len());
+    for en in &listing.entries {
+        check_cancel()?;
+        let original = en.name.as_str();
+        let out = sanitize_component(original);
+        if !entry_ok(&out) {
+            return Err(tf("arc.unsafe_path", &[&display_name(original)]));
+        }
+        let key = dup_key(&out);
+        if let Some((previous, _)) = names.insert(key, (original, en.is_dir)) {
+            let changed = if out != original { original } else { previous };
+            return Err(tf("arc.spoof_clash", &[&display_name(changed), &out]));
+        }
+    }
+    // An entry such as a/b cannot be extracted if a is already a file, in either order.
+    for (key, (original, _)) in &names {
+        for (i, _) in key.match_indices('/') {
+            if matches!(names.get(&key[..i]), Some((_, false))) {
+                return Err(tf("arc.path_clash", &[&display_name(original)]));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The authenticated metadata promised these counts and this unpacked size; the 7z headers (which
 /// only the chunk tags protect, not their meaning) must say exactly the same.
 pub fn check_against_meta(l: &Listing, m: &Meta) -> R<()> {
@@ -395,6 +424,7 @@ fn zstd_frames_ok<Rd: Read + Seek>(r: &mut Rd, off: u64, size: u64) -> R<()> {
     let mut pos = off;
     let mut blocks = 0u64;
     while pos < end {
+        check_cancel()?;
         let mut hdr = [0u8; 14];
         r.seek(SeekFrom::Start(pos)).map_err(e)?;
         let n = read_up_to(r, &mut hdr[..(end - pos).min(14) as usize]).map_err(e)?;
@@ -418,7 +448,7 @@ fn zstd_frames_ok<Rd: Read + Seek>(r: &mut Rd, off: u64, size: u64) -> R<()> {
             }
             let mut bh = [0u8; 3];
             r.seek(SeekFrom::Start(pos)).map_err(e)?;
-            if pos + 3 > end || read_up_to(r, &mut bh).map_err(e)? != 3 {
+            if end - pos < 3 || read_up_to(r, &mut bh).map_err(e)? != 3 {
                 return Err(bad("arc.zstd_frame"));
             }
             let v = u32::from(bh[0]) | u32::from(bh[1]) << 8 | u32::from(bh[2]) << 16;
@@ -536,7 +566,7 @@ pub fn copy_entries<Rd: Read + Seek, W: Write + Seek>(
             dirs.insert(name.to_string());
             return Ok(true);
         }
-        let mut hr = HashingReader::new(Bounded { inner: rdr, left: en.size() });
+        let mut hr = HashingReader::new(Bounded { inner: rdr, left: en.size(), report_progress: true });
         z.push_archive_entry(entry_for(name, false, mt), Some(&mut hr)).map_err(from_z)?;
         if hr.n != en.size() {
             return Err(tf("arc.unpack_size", &[&name]));
@@ -563,7 +593,8 @@ pub fn digests<Rd: Read + Seek>(r: &mut Rd) -> R<(crate::manifest::Digests, BTre
             dirs.insert(en.name().to_string());
             return Ok(true);
         }
-        let mut hr = HashingReader::new(Bounded { inner: rdr, left: en.size() });
+        // HashingReader already counts these bytes. Verification's total is one pass.
+        let mut hr = HashingReader::new(Bounded { inner: rdr, left: en.size(), report_progress: false });
         io::copy(&mut hr, &mut io::sink()).map_err(|x| if cancelled() { cancelled_msg() } else { tf("arc.unpack_failed", &[&x]) })?;
         if hr.n != en.size() {
             return Err(tf("arc.unpack_size", &[&en.name()]));
@@ -580,9 +611,10 @@ fn make_dirs(dest: &Path, rel: &str) -> R<PathBuf> {
     for c in rel.split('/') {
         p.push(c);
         match fs::symlink_metadata(&p) {
-            Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}
+            Ok(m) if m.is_dir() && !crate::sysinfo::is_reparse(&m) => {}
             Ok(_) => return Err(tf("arc.path_clash", &[&rel])),
-            Err(_) => fs::create_dir(&p).map_err(e)?,
+            Err(x) if x.kind() == io::ErrorKind::NotFound => fs::create_dir(&p).map_err(e)?,
+            Err(x) => return Err(e(x)),
         }
     }
     Ok(p)
@@ -592,18 +624,21 @@ fn make_dirs(dest: &Path, rel: &str) -> R<PathBuf> {
 struct Bounded<'a> {
     inner: &'a mut dyn Read,
     left: u64,
+    report_progress: bool,
 }
 impl Read for Bounded<'_> {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
         if cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, cancelled_msg()));
+            return Err(crate::engine::cancelled_io());
         }
         let n = self.inner.read(b)?;
         if n as u64 > self.left {
             return Err(io::Error::new(io::ErrorKind::InvalidData, t("arc.bigger_than_declared")));
         }
         self.left -= n as u64;
-        progress_add(n as u64);
+        if self.report_progress {
+            progress_add(n as u64);
+        }
         Ok(n)
     }
 }
@@ -624,6 +659,7 @@ pub fn extract<Rd: Read + Seek>(r: &mut Rd, dest: &Path, limit: u64, map: &dyn F
     let mut renamed: HashMap<String, String> = HashMap::new();
     let mut written = 0u64;
     for_each(r, |en, rdr| {
+        check_cancel()?;
         let Some(orig) = map(en.name()) else { return Ok(true) };
         let out: String = orig.split('/').map(sanitize_component).collect::<Vec<_>>().join("/");
         let changed = out != orig;
@@ -654,7 +690,7 @@ pub fn extract<Rd: Read + Seek>(r: &mut Rd, dest: &Path, limit: u64, map: &dyn F
         let path = parent.join(file);
         let fh = OpenOptions::new().write(true).create_new(true).open(&path).map_err(|x| format!("{out}: {x}"))?;
         let mut w = BufWriter::with_capacity(1 << 20, fh);
-        let mut b = Bounded { inner: rdr, left: en.size() };
+        let mut b = Bounded { inner: rdr, left: en.size(), report_progress: true };
         let n = io::copy(&mut b, &mut w).map_err(|x| if cancelled() { cancelled_msg() } else { format!("{out}: {x}") })?;
         if n != en.size() {
             return Err(tf("arc.unpack_size", &[&out]));

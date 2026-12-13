@@ -50,10 +50,14 @@ pub fn normalize_arg(a: &str, cwd: &Path) -> Option<PathBuf> {
                 return None;
             }
             let dec = percent_decode(rest)?;
-            // file:///C:/x on Windows
-            let b = dec.as_bytes();
-            if b.len() > 2 && b[2] == b':' && b[1].is_ascii_alphabetic() {
-                dec[1..].to_string()
+            // Strip the leading slash only for an absolute local Windows drive. On Linux
+            // /C:/x is a regular absolute path. A file URI must not turn into a UNC path.
+            if std::path::MAIN_SEPARATOR == '\\' {
+                let b = dec.as_bytes();
+                if b.len() < 4 || !b[1].is_ascii_alphabetic() || b[2] != b':' || b[3] != b'/' {
+                    return None;
+                }
+                dec[1..].to_owned()
             } else {
                 dec
             }
@@ -74,7 +78,11 @@ fn percent_decode(s: &str) -> Option<String> {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' {
-            let h = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+            let digits = b.get(i + 1..i + 3)?;
+            if !digits.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            let h = std::str::from_utf8(digits).ok()?;
             out.push(u8::from_str_radix(h, 16).ok()?);
             i += 3;
         } else {
@@ -114,6 +122,7 @@ fn entries(d: &Path) -> Vec<PathBuf> {
 /// dropped (relative, missing, over the limit, unreadable entries).
 fn take(d: &Path) -> (Vec<PathBuf>, usize) {
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut dropped = 0usize;
     for e in entries(d) {
         let fresh = fs::metadata(&e).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|a| a < MAX_AGE);
@@ -125,21 +134,19 @@ fn take(d: &Path) -> (Vec<PathBuf>, usize) {
             }
             continue;
         };
-        let mut recs: Vec<&[u8]> = text.split(|&b| b == 0).collect();
-        // every record is terminated: what follows the last NUL is empty
-        if recs.last().is_some_and(|r| r.is_empty()) {
-            recs.pop();
-        }
-        for r in recs {
-            let Some(l) = std::str::from_utf8(r).ok().filter(|l| !l.is_empty()) else {
+        for record in text.split_inclusive(|&b| b == 0) {
+            // A truncated final record could be a different existing path. Only accept
+            // complete records, without allocating a vector for every separator.
+            let Some(l) = record.strip_suffix(&[0]).and_then(|r| std::str::from_utf8(r).ok()).filter(|l| !l.is_empty()) else {
                 dropped += 1;
                 continue;
             };
             let p = PathBuf::from(l);
-            if out.contains(&p) {
+            if seen.contains(&p) {
                 continue;
             }
             if out.len() < MAX_ITEMS && p.is_absolute() && fs::symlink_metadata(&p).is_ok() {
+                seen.insert(p.clone());
                 out.push(p);
             } else {
                 dropped += 1;
@@ -289,6 +296,18 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_selection_never_names_a_different_existing_item() {
+        let b = base();
+        let complete = b.join("complete");
+        let prefix = b.join("prefix");
+        fs::write(&complete, b"a").unwrap();
+        fs::write(&prefix, b"b").unwrap();
+        fs::write(b.join("selection.lst"), format!("{0}\0{0}\0{1}", complete.display(), prefix.display())).unwrap();
+        assert_eq!(take(&b), (vec![complete], 1));
+        fs::remove_dir_all(b).unwrap();
+    }
+
+    #[test]
     fn file_manager_arguments_become_absolute_paths() {
         // review F: Nautilus may pass names relative to the folder it shows, and URIs
         let cwd = std::env::temp_dir().join("shield_cwd");
@@ -300,8 +319,11 @@ mod tests {
             assert_eq!(n("line\nbreak.txt"), Some(cwd.join("line\nbreak.txt")), "newline in a name");
             assert_eq!(n("file:///home/u/My%20File%22.txt"), Some(PathBuf::from("/home/u/My File\".txt")));
             assert_eq!(n("file://localhost/tmp/x"), Some(PathBuf::from("/tmp/x")));
+            assert_eq!(n("file:///C:/dir/x"), Some(PathBuf::from("/C:/dir/x")));
         } else {
             assert_eq!(n("file:///C:/Users/u/My%20File.txt"), Some(PathBuf::from(r"C:\Users\u\My File.txt")));
+            assert_eq!(n("file:////another-host/share/x"), None);
+            assert_eq!(n("file:///C:relative"), None);
         }
         assert_eq!(n("./sub/x"), Some(cwd.join("sub").join("x")), "dot removed");
         assert_eq!(n("-starts-with-dash"), Some(cwd.join("-starts-with-dash")));
@@ -309,6 +331,7 @@ mod tests {
         assert_eq!(n(&abs.to_string_lossy()), Some(abs.clone()));
         assert_eq!(n("file://otherhost/share/x"), None, "remote host");
         assert_eq!(n("file:///bad%zz"), None, "bad escape");
+        assert_eq!(n("file:///C:/bad%+A"), None, "hex escapes cannot have a sign");
         assert_eq!(n(""), None);
         assert_eq!(n("nul\0byte"), None);
     }

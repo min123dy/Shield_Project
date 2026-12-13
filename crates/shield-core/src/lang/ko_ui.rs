@@ -285,6 +285,8 @@ pub static T: crate::i18n::Table = &[
     ("set.cat_explorer", "파일 관리자"),
     ("set.reset_cat", "이 분류 초기화"),
     ("set.reset_all", "모두 초기화"),
+    ("m.locked_finished", "잠금 중에 작업이 완료됐습니다. 내용을 보려면 컨테이너를 다시 여세요."),
+    ("m.locked_failed", "잠금 중에 작업을 마치지 못했습니다. 다시 시도하기 전에 결과를 확인하세요."),
     ("set.delete_file", "설정 파일 삭제"),
     ("set.delete_file_hover", "설정 파일을 지우고 모든 값을 기본값으로 되돌립니다."),
     ("set.deleted", "설정 파일을 지웠습니다. 기본값을 씁니다."),

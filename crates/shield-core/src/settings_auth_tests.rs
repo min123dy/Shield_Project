@@ -191,6 +191,39 @@ fn removing_the_password_returns_the_defaults_without_a_warning() {
 }
 
 #[test]
+fn failed_settings_replacement_keeps_the_previous_key() {
+    let p = file();
+    std::fs::create_dir(&p).unwrap(); // cannot replace a directory with the settings file
+    let prior = [7; 32];
+    write_key(&p, &prior).unwrap();
+    let u = Unlocked { key: Zeroizing::new([8; 32]), verifier: [9; 32], prev: None };
+    let mut next = Settings { auth: Some(Auth { salt: [4; 16], verifier: u.verifier, mac: [0; 64] }), ..Default::default() };
+    assert!(save_authorized(&next, &p, Some(&u)).is_err());
+    assert!(read_key(&p).is_some_and(|k| *k == prior));
+    next.auth = None;
+    assert!(save_authorized(&next, &p, Some(&u)).is_err());
+    assert!(read_key(&p).is_some_and(|k| *k == prior));
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn unlocked_ui_save_does_not_reseal_edits_from_an_unverified_file() {
+    let p = file();
+    let mut s = Settings::default();
+    let u = set_password(&mut s, b"settings owner", None).unwrap();
+    s.save_to_with(&p, Some(&u)).unwrap();
+    let base = Settings::load_from(&p);
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replace("allow_arg_secrets = false", "allow_arg_secrets = true")).unwrap();
+    let mut ui = base.clone();
+    ui.show_hidden = true;
+    let saved = ui.save_merged(&base, &p, Some(&u)).unwrap();
+    assert!(saved.tampered && saved.protected_is_default());
+    assert!(!Settings::load_from(&p).allow_arg_secrets);
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn a_2_x_file_goes_to_the_defaults_quietly() {
     // 2.x had no settings password: its protected values are not used by 3.0 (migration)
     let p = file();

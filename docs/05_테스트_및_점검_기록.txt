@@ -1,3 +1,27 @@
+SHIELD 3.2.0 테스트 및 점검 기록
+================================
+2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --workspace --release --locked
+  Windows 373개 통과, 실패 0, 기본 제외 3개
+  Linux   375개 통과, 실패 0, 기본 제외 2개
+양쪽 cargo clippy --workspace --release --locked --all-targets -- -D warnings 통과
+Linux Nautilus 파일 관리자 연동 테스트 47개 통과
+cargo audit --deny warnings 및 cargo deny --locked check advisories bans sources licenses 통과
+  저장소 예외를 적용했습니다. 예외 없이 나온 권고 4건과 유지보수 알림 5건은 09 문서를 참고하세요.
+
+실제 라이브러리 검사
+  Windows DLL과 Linux 공유 라이브러리에서 같은 헤더로 C 예제를 컴파일하고 실행했습니다.
+  각 OS에서 만든 파일을 반대쪽 OS의 Python 래퍼로 복원해 원본과 비교했습니다.
+  두 OS에서 tests/test_sdk.py의 잘못된 입력, 폴더·키 파일 테스트 두 건이 통과했습니다.
+  한글, NFC 비밀번호, 잘못된 비밀번호, 이름 충돌, 기존 파일 보존과 손상된 파일 거부를 포함합니다.
+  Windows의 첫 복원 시험에서 폴더 이동이 한 번 거부됐습니다. 제한된 재시도와 충돌 방지 테스트를
+  추가한 뒤 한글·빈 폴더 왕복 시험과 전체 테스트를 다시 실행했습니다.
+
+범위
+  GUI는 프레임 테스트를 사용했습니다. 시스템에 실제 설치하거나 재시작하는 시험 및 ARM64는 제외했습니다.
+  네트워크에 의존하는 live_signed_update는 위 기본 통과 수와 별개입니다. 02 문서에서 재실행 방법을 확인하세요.
+
 SHIELD 3.1.1 테스트 및 보안 점검 기록
 =====================================
 2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64

@@ -84,6 +84,36 @@ fn context() -> egui::Context {
 }
 
 #[test]
+fn a_drop_during_confirmation_cannot_change_the_selection() {
+    let ctx = context();
+    let file = temp_settings();
+    let mut a = EncApp::new(Settings::default(), Start::Default);
+    a.sh.settings_file = file.clone();
+    a.items.push(file.with_file_name("chosen"));
+    a.pending = Some(crate::enc_app::Pending::WeakEncrypt(vec![]));
+    let mut input = Win::new().input();
+    input.dropped_files.push(egui::DroppedFile { path: Some(file.with_file_name("unconfirmed")), ..Default::default() });
+    let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+    assert_eq!(a.items, [file.with_file_name("chosen")]);
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
+fn settings_only_secrets_expire_before_the_first_input_after_idle() {
+    let ctx = context();
+    let file = temp_settings();
+    let mut a = EncApp::new(Settings::default(), Start::Default);
+    a.sh.settings_file = file.clone();
+    a.sh.auth.new1.push_str("typed");
+    a.sh.last_act -= std::time::Duration::from_secs(600);
+    let mut input = Win::new().input();
+    input.events.push(egui::Event::PointerMoved(egui::pos2(1.0, 1.0)));
+    let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+    assert!(!a.sh.auth.sensitive());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
 fn encryption_window_draws_every_tab_without_blocking() {
     let file = temp_settings();
     let f2 = file.clone();

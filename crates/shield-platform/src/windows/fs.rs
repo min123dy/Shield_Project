@@ -326,13 +326,50 @@ pub fn is_hidden(name: &str, md: Option<&fs::Metadata>) -> bool {
     name.starts_with('.') || md.is_some_and(|m| m.file_attributes() & 0x2 != 0)
 }
 
+// Windows can briefly deny a directory rename while another application has a
+// child open. Retry only transient access/share errors, never change the flags.
+fn retry_publication(mut attempt: impl FnMut() -> io::Result<()>, mut wait: impl FnMut(u64)) -> io::Result<()> {
+    for delay in [10, 30, 80, 180, 350] {
+        match attempt() {
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => wait(delay),
+            result => return result,
+        }
+    }
+    attempt()
+}
+
+#[test]
+fn publication_retries_are_bounded_and_stop_on_collision() {
+    let mut failures = [5, 32, 33, 183].into_iter();
+    let mut waits = 0;
+    let outcome = retry_publication(|| Err(io::Error::from_raw_os_error(failures.next().unwrap())), |_| waits += 1);
+    assert_eq!(outcome.unwrap_err().raw_os_error(), Some(183));
+    assert_eq!(waits, 3);
+    let mut ms = 0;
+    let outcome = retry_publication(|| Err(io::Error::from_raw_os_error(5)), |d| ms += d);
+    assert_eq!(outcome.unwrap_err().raw_os_error(), Some(5));
+    assert_eq!(ms, 650);
+    let mut busy = true;
+    retry_publication(|| if std::mem::take(&mut busy) { Err(io::Error::from_raw_os_error(32)) } else { Ok(()) }, |_| {}).unwrap();
+}
+
 /// Rename that fails instead of replacing an existing destination (write-through).
 pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
-    if unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    let (source, target) = (wide(from), wide(to));
+    retry_publication(
+        || {
+            if unsafe { MoveFileExW(source.as_ptr(), target.as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if matches!(error.raw_os_error(), Some(5 | 32 | 33)) && fs::symlink_metadata(to).is_ok() {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            Err(error)
+        },
+        |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+    )
 }
 
 /// Atomic replace of `to` by `from` (same folder), written through to disk.

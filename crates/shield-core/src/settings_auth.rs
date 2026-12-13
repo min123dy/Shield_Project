@@ -154,7 +154,11 @@ fn read_key(settings: &Path) -> Option<Zeroizing<[u8; 32]>> {
     }
     let b = Zeroizing::new(shield_platform::bounded::read_open_limited(&f, MAX_KEY_FILE).ok()?);
     let (flag, blob) = b.split_first()?;
-    let raw = Zeroizing::new(if *flag == 1 { shield_platform::sys::unseal(blob).ok()? } else { blob.to_vec() });
+    let raw = Zeroizing::new(match flag {
+        0 => blob.to_vec(),
+        1 => shield_platform::sys::unseal(blob).ok()?,
+        _ => return None,
+    });
     (raw.len() == 32).then(|| {
         let mut k = Zeroizing::new([0u8; 32]);
         k.copy_from_slice(&raw);
@@ -164,8 +168,9 @@ fn read_key(settings: &Path) -> Option<Zeroizing<[u8; 32]>> {
 
 fn write_key(settings: &Path, key: &[u8; 32]) -> Result<(), String> {
     let s = shield_platform::sys::seal(key).map_err(|x| x.to_string())?;
+    let bytes = Zeroizing::new(s.bytes);
     let mut b = Zeroizing::new(vec![u8::from(s.os_protected)]);
-    b.extend_from_slice(&s.bytes);
+    b.extend_from_slice(&bytes);
     let dir = settings.parent().ok_or("no folder")?;
     std::fs::create_dir_all(dir).map_err(|x| x.to_string())?;
     let tmp = dir.join(format!("settings.key.{}.tmp", crate::entropy::rand_hex()?));
@@ -184,7 +189,15 @@ fn write_key(settings: &Path, key: &[u8; 32]) -> Result<(), String> {
 }
 
 pub fn forget_key(settings: &Path) {
-    let _ = std::fs::remove_file(key_path(settings));
+    let _ = remove_key(settings);
+}
+
+pub(crate) fn remove_key(settings: &Path) -> Result<(), String> {
+    match std::fs::remove_file(key_path(settings)) {
+        Ok(()) => Ok(()),
+        Err(x) if x.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(x) => Err(x.to_string()),
+    }
 }
 
 /// Load-time check (see module docs). Resets the protected values when the MAC does not match,
@@ -262,13 +275,16 @@ pub fn clear_password(s: &mut Settings, u: &Unlocked) -> Result<(), String> {
 /// Save-time rule: protected values may only change with the password; without a password set,
 /// the first protected change must set one.
 pub fn authorize(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<(), String> {
-    let disk = Settings::load_from(p);
+    let disk = Settings::read_from(p)?;
     if let Some(u) = u {
         let disk_ok = match &disk.auth {
             None => true,
             Some(a) => ct_eq(&a.verifier, &u.verifier) || u.prev.is_some_and(|pv| ct_eq(&pv, &a.verifier)),
         };
-        let new_ok = s.auth.as_ref().is_none_or(|a| ct_eq(&a.verifier, &u.verifier));
+        let new_ok = match &s.auth {
+            Some(a) => ct_eq(&a.verifier, &u.verifier),
+            None => s.protected_is_default(),
+        };
         return if disk_ok && new_ok { Ok(()) } else { Err(coded(C_NEED_PW, "set.pw_needed")) };
     }
     // unchanged, or back to the (safe) defaults: no password needed
@@ -282,16 +298,51 @@ pub fn authorize(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<(), Str
 
 /// Copy of `s` with the MAC filled in; writes the (sealed) key file when unlocked.
 pub fn with_mac(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<Settings, String> {
+    let sealed = seal_settings(s, p, u)?;
+    if sealed.auth.is_none() {
+        remove_key(p)?;
+    } else if let Some(u) = u {
+        write_key(p, &u.key)?;
+    }
+    Ok(sealed)
+}
+
+/// Save under settings.lock. A failed replacement must not orphan an existing settings file
+/// by dropping or replacing its authentication key. This is rollback on I/O error, not an
+/// atomic transaction across two files if the machine loses power.
+pub(crate) fn save_authorized(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<Settings, String> {
+    let sealed = seal_settings(s, p, u)?;
+    if sealed.auth.is_none() {
+        sealed.write_file(p)?;
+        remove_key(p)?;
+    } else if let Some(u) = u {
+        let previous = read_key(p);
+        let changed = previous.as_ref().is_none_or(|k| !ct_eq(&k[..], &u.key[..]));
+        if changed {
+            write_key(p, &u.key)?;
+        }
+        if let Err(e) = sealed.write_file(p) {
+            if changed {
+                match previous {
+                    Some(k) => write_key(p, &k)?,
+                    None => remove_key(p)?,
+                }
+            }
+            return Err(e);
+        }
+    } else {
+        sealed.write_file(p)?;
+    }
+    Ok(sealed)
+}
+
+fn seal_settings(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<Settings, String> {
     let mut c = s.clone();
     if c.auth.is_none() {
-        forget_key(p);
         return Ok(c);
     }
     let key = match u {
-        Some(u) => {
-            write_key(p, &u.key)?;
-            Zeroizing::new(*u.key)
-        }
+        Some(u) => Zeroizing::new(*u.key),
         None => read_key(p).ok_or_else(|| coded(C_NEED_PW, "set.pw_needed"))?,
     };
     let m = mac_of(&key, &c);

@@ -1,3 +1,32 @@
+SHIELD 3.2.0 security review · 2026-12-13
+==========================================
+Windows x64 and Linux x86_64
+
+Reviewed restore behavior, data preservation, cancellation, preference locking, update history, SDK
+inputs, error handling and packaging. This is an engineering review with automated regression tests.
+It cannot establish the absence of defects. Independent cryptographic review, privileged installation,
+power failure recovery and coverage of every filesystem are outside the test scope.
+
+- New containers are checked for counts, sizes and name collisions before publication. Report directory
+  enumeration failures and changes during key file reads.
+- Serialize settings updates and deletion. Check the latest authorization state before writing. A failed
+  settings replacement attempts to recover the old key. Power loss between two writes remains a risk.
+- Check and persist rollback state under lock. Reject unreadable or damaged history. Keep machine and
+  user history separate.
+- The SDK accepts one job at a time and never exposes source shredding. Both raw and normalized password
+  lengths are checked. Callers must supply valid buffers and protect the library path and working directories.
+  Invalid native pointers and process memory exhaustion may terminate the host.
+- The build scripts no longer recursively erase a caller-selected staging directory.
+
+The 585 entries in Cargo.lock were examined against RustSec 9af89d8. Without repository exceptions,
+four advisories and five maintenance notices remain. The 3.1.1 section below lists their identifiers and
+applicability. The same exceptions apply to cargo audit and cargo deny for this build.
+References
+https://rustsec.org/advisories/RUSTSEC-2023-0071.html
+https://rustsec.org/advisories/RUSTSEC-2026-0387.html
+https://rustsec.org/advisories/RUSTSEC-2026-0620.html
+https://rustsec.org/advisories/RUSTSEC-2026-0257.html
+
 SHIELD 3.1.1 security review · 2026-12-13
 =========================================
 Scope

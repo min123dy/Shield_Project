@@ -156,17 +156,21 @@ pub fn verify_body(o: &Opened, cred: Cred) -> R<String> {
     Ok(tf("cont.body_ok", &[&o.chunk_count()]))
 }
 
+// Search only the entry and its ancestors, even for a selection of thousands of items.
+fn selected_name(entry: &str, selected: &HashSet<String>) -> bool {
+    selected.contains(entry) || entry.match_indices('/').any(|(i, _)| selected.contains(&entry[..i]))
+}
+
 /// Output name of `entry` when extracting `selected` items viewed from folder `base` ("" = root).
 /// Folders select everything below them. Names are made relative to `base`.
 pub fn selection_map(entry: &str, base: &str, selected: &HashSet<String>) -> Option<String> {
-    let hit = selected.iter().any(|s| entry == s || entry.starts_with(&format!("{s}/")));
-    if !hit {
+    if !selected_name(entry, selected) {
         return None;
     }
     if base.is_empty() {
         return Some(entry.to_string());
     }
-    entry.strip_prefix(&format!("{base}/")).map(str::to_string)
+    entry.strip_prefix(base)?.strip_prefix('/').map(str::to_string)
 }
 
 /// Removes items this extraction already moved out (rollback, B-15). Returns warnings.
@@ -182,6 +186,9 @@ fn roll_back(moved: &[PathBuf]) -> String {
 /// Extracts the selected entries (paths inside the archive) into `outdir`, viewed from `base`.
 /// Each chunk read is authenticated; on any failure everything this call produced is removed.
 pub fn extract_selected(o: &Opened, cred: Cred, selected: &HashSet<String>, base: &str, outdir: &Path, d: DecOpts) -> R<String> {
+    if !o.entries.iter().any(|en| selection_map(&en.name, base, selected).is_some()) {
+        return Err(t("cont.no_extract_selection").into());
+    }
     let (_lock, f, h) = unlock_again(o, &cred, Mode::Shared)?;
     drop(cred);
     set_stage(ST_EXTRACT);
@@ -200,13 +207,14 @@ pub fn extract_selected(o: &Opened, cred: Cred, selected: &HashSet<String>, base
         Err(x) => return Err(stage.abort().map(|w| format!("{x} · {w}")).unwrap_or(x)),
     };
     let mut moved = Vec::new();
-    let items: Vec<PathBuf> = fs::read_dir(&stage.path).map_err(e)?.flatten().map(|d| d.path()).collect();
+    let items = stage.items()?;
     // B-7: marked inside the private staging folder, before anything appears at the destination
     // (security review 2026-11-08); moving out is a rename, which keeps the mark
     let motw_warn = match crate::ads::propagate(&o.path, &items, d.strict_motw) {
         Ok(w) => w,
         Err(x) => return Err(stage.abort().map(|w| format!("{x} · {w}")).unwrap_or(x)),
     };
+    check_cancel()?;
     for it in items {
         let name = it.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
         let is_dir = it.is_dir();
@@ -256,13 +264,22 @@ pub struct AddOpts {
 /// taken before the key derivation and held through the rename. The listing is refreshed from
 /// the new header, which is then dropped like every other key.
 pub fn add_files(o: &mut Opened, cred: Cred, adds: &[PathBuf], prefix: &str, ao: &AddOpts) -> R<String> {
+    if adds.is_empty() {
+        return Err(t("eng.nothing").into());
+    }
+    if !prefix.is_empty() && !archive::entry_ok(prefix) {
+        return Err(tf("arc.unsafe_path", &[&archive::display_name(prefix)]));
+    }
+    if ao.shred_src && adds.iter().any(|p| fs::symlink_metadata(p).is_ok_and(|m| sysinfo::is_reparse(&m))) {
+        return Err(t("eng.link_shred").into());
+    }
     rebuild(o, cred, adds, prefix, ao, &HashSet::new())
 }
 
 /// Removes the selected entries (folders with everything below them): the same verified rebuild
 /// as `add_files`, with nothing added.
 pub fn remove_entries(o: &mut Opened, cred: Cred, sel: &HashSet<String>, strength: Strength, passes: crate::wipe::Passes) -> R<String> {
-    if sel.is_empty() {
+    if sel.is_empty() || !o.entries.iter().any(|en| selected_name(&en.name, sel)) {
         return Err(t("cont.nothing_selected").into());
     }
     let ao = AddOpts { overwrite: false, shred_src: false, passes, strength, keyfiles: vec![] };
@@ -285,20 +302,25 @@ fn rebuild(o: &mut Opened, cred: Cred, adds: &[PathBuf], prefix: &str, ao: &AddO
     }
     let mut newm = Manifest::default();
     for a in adds {
+        let before = (newm.files.len(), newm.dirs.len());
         Manifest::scan(a, prefix, &mut newm)?;
+        // Never replace an existing entry with a skipped special file.
+        if before == (newm.files.len(), newm.dirs.len()) {
+            return Err(t("eng.nothing").into());
+        }
     }
     let replaced: HashSet<String> = clash.iter().map(|c| c.to_lowercase()).collect();
-    let is_replaced = |n: &str| {
-        let l = n.to_lowercase();
-        replaced.iter().any(|r| l == *r || l.starts_with(&format!("{r}/")))
-    };
     let new_names: HashSet<String> =
         newm.files.iter().map(|f| f.rel.to_lowercase()).chain(newm.dirs.iter().map(|d| d.0.to_lowercase())).collect();
     // a new folder may share its name with an old folder (merge): old folder entries stay unless replaced
-    let keep = |n: &str| !is_replaced(n) && !new_names.contains(&n.to_lowercase()) && selection_map(n, "", remove).is_none();
+    let keep = |n: &str| {
+        let lower = n.to_lowercase();
+        !selected_name(&lower, &replaced) && !new_names.contains(&lower) && !selected_name(n, remove)
+    };
     let dir = parent_dir(&o.path);
     let keep_total: u64 = o.entries.iter().filter(|x| !x.is_dir && keep(&x.name)).map(|x| x.size).sum();
-    sysinfo::require_space(&dir, (o.meta.real_len + newm.total).saturating_mul(3).saturating_add(64 << 20), t("cont.space_rebuild"))?;
+    let total = keep_total.checked_add(newm.total).filter(|n| *n <= MAX_TOTAL).ok_or_else(|| t("arc.total_big").to_string())?;
+    sysinfo::require_space(&dir, o.meta.real_len.saturating_add(newm.total).saturating_mul(3).saturating_add(64 << 20), t("cont.space_rebuild"))?;
 
     let (_lock, mut f, hdr) = unlock_again(o, &cred, Mode::Exclusive)?;
     // 1) the current archive into SecTemp A, every chunk authenticated first
@@ -312,7 +334,7 @@ fn rebuild(o: &mut Opened, cred: Cred, adds: &[PathBuf], prefix: &str, ao: &AddO
 
     // 2) new archive in SecTemp B: kept old entries streamed A -> B, then the added items
     set_stage(ST_REBUILD);
-    let plan = compress::plan(keep_total + newm.total, sysinfo::avail_mem(), sysinfo::cores(), ao.strength);
+    let plan = compress::plan(total, sysinfo::avail_mem(), sysinfo::cores(), ao.strength);
     let main = compress::methods(&plan);
     let (mut want, mut want_dirs) = (Digests::new(), BTreeSet::new());
     let mut b = SecTemp::create(&dir).map_err(e)?;
@@ -326,7 +348,6 @@ fn rebuild(o: &mut Opened, cred: Cred, adds: &[PathBuf], prefix: &str, ao: &AddO
     }
     let a_warn = a.destroy().err().map(|x| x.to_string());
     newm.expected(&mut want, &mut want_dirs)?;
-    let total = keep_total + newm.total;
     meta.flags = FLAG_ARCHIVE | (meta.flags & FLAG_DIR);
     set_comp(&mut meta, &plan, stored);
     meta.file_count = want.len() as u64;
@@ -338,6 +359,7 @@ fn rebuild(o: &mut Opened, cred: Cred, adds: &[PathBuf], prefix: &str, ao: &AddO
     if stamp(&o.path)? != o.stamp {
         return Err(changed());
     }
+    check_cancel()?;
     set_stage(ST_REPLACE);
     let old_warn = crate::wipe::replace_and_shred(&part.path, &o.path, ao.passes)?;
     part.keep();

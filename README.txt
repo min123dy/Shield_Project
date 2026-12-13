@@ -1,17 +1,22 @@
-SHIELD 3.1.1 - 프로젝트 파일 / project files
+SHIELD 3.2.0 - 프로젝트 파일 / project files
 
 업데이트 확인 / Check for updates
   shield update --check
   https://github.com/min123dy/Shield_Project/releases/latest
-  3.0.0 서명 오류와 HTTPS 인증서 안내 / Signing key and HTTPS migration
-  docs\06_3.1.1_수정_기록.txt     docs\en\06_changes_3.1.1.txt
+  변경 및 업그레이드 안내 / Changes and migration
+  docs\06_3.2.0_수정_기록.txt     docs\en\06_changes_3.2.0.txt
 
 빌드 / Build
-  Windows (PowerShell): .\build.ps1 [-RepoUrl https://github.com/min123dy/Shield_Project] [-Sign | -NoSign] [-Variants msi,portable,console]
-  Linux (bash):         bash build.sh  [--repo https://github.com/min123dy/Shield_Project] [--sign | --no-sign] [--variants deb,appimage,console,zip]
+  Windows (PowerShell): .\build.ps1 [-RepoUrl https://github.com/min123dy/Shield_Project] [-Sign | -NoSign] [-Variants msi,portable,console,sdk]
+  Linux (bash):         bash build.sh  [--repo https://github.com/min123dy/Shield_Project] [--sign | --no-sign] [--variants deb,appimage,console,zip,sdk]
   입력이 없으면 터미널에서 묻습니다 / missing inputs are asked in the terminal.
-  결과 / output: dist\ (MSI, portable, console, deb, AppImage, Shield_Project_v3.1.1.zip, release manifests v1/v2, SHA256SUMS.txt,
+  결과 / output: dist\ (MSI, portable, console, deb, AppImage, Shield_Project_v3.2.0.zip, release manifests v1/v2, SHA256SUMS.txt,
                   서명 시 .sig·공개키·VERIFY.txt / when signed: .sig files, public key, VERIFY.txt)
+
+SDK 3.2.0
+  Windows x64    shield_sdk.dll, shield_sdk.lib
+  Linux x86_64   libshield_sdk.so (glibc 2.39+)
+  C / Python     crates/shield-sdk/README.md, include/shield.h, example.c, shield.py
 
 프로그램 / Programs
   shield-gui                         암호화 창 / encryption window

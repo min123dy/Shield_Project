@@ -152,3 +152,43 @@ fn protected_machine_seen_state_round_trips_and_fails_closed() {
     assert!(load_machine_seen(&path).is_err(), "a damaged privileged rollback floor must not reset to empty");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn concurrent_downloads_preserve_all_revocations_and_detect_stale_dialogs() {
+    let dir = std::env::temp_dir().join(format!("shield_seen_{}", crate::entropy::rand_hex().unwrap()));
+    let path = dir.join("update_seen.txt");
+    let older = m("3.1.1", 100, "3.1.1", &[]);
+    remember_release(&path, &older, FPR).unwrap();
+    std::thread::scope(|scope| {
+        for i in 1..=4 {
+            let p = &path;
+            scope.spawn(move || {
+                let manifest = m("3.2.0", 200, "3.2.0", &[&format!("{i:040X}")]);
+                remember_release(p, &manifest, FPR).unwrap();
+            });
+        }
+    });
+    let saved = load_seen(&path);
+    assert_eq!(saved.revoked.len(), 4);
+    assert_eq!(saved.release_id, 200);
+    assert!(remember_release(&path, &older, FPR).is_err());
+    assert_eq!(load_seen(&path), saved);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn damaged_user_history_and_revocation_overflow_are_reported() {
+    let dir = std::env::temp_dir().join(format!("shield_seen_{}", crate::entropy::rand_hex().unwrap()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("update_seen.txt");
+    let newer = m("3.2.0", 200, "3.2.0", &[OTHER]);
+    let broken = "release_id 100\nrevoked_key 001";
+    std::fs::write(&path, broken).unwrap();
+    assert!(remember_release(&path, &newer, FPR).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+    let full = Seen { revoked: (0..MAX_REVOKED).map(|i| format!("{i:040X}")).collect(), ..Default::default() };
+    save_seen(&path, &full).unwrap();
+    assert!(remember_release(&path, &newer, FPR).is_err());
+    assert_eq!(load_seen(&path), full);
+    std::fs::remove_dir_all(dir).unwrap();
+}

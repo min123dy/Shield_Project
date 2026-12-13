@@ -23,14 +23,12 @@
 //!   (freeze / replay), a wrong clock by up to a day is tolerated.
 //! * `min_allowed_version <= version`, and the version is newer than the running one.
 //! * The key that signed the manifest is not in its own `revoked_key` list.
-//! * Rollback (`Seen`, unprivileged side only): the highest `release_id`, the highest
+//! * Rollback (`Seen`): the highest `release_id`, the highest
 //!   `min_allowed_version` and the revoked keys of every manifest whose signature was good are
 //!   remembered in `update_seen.txt` next to the settings; a manifest with a smaller release_id, a
 //!   version below a minimum seen before, or signed by a key revoked before, is refused.
-//!   Limits (documented): the file belongs to the user, so a program running as that user can
-//!   delete it (it could also replace Shield itself); the privileged helper checks the manifest
-//!   itself (signature, freshness, own revocation list, version) but not this file; 3.0.0
-//!   clients read only v1 and get none of this.
+//!   User and machine state have independent locks and storage. The user can delete their own
+//!   history. Privileged installers check their own machine-wide history. 3.0.0 reads only v1.
 
 use crate::update::Version;
 use std::path::{Path, PathBuf};
@@ -149,7 +147,7 @@ pub fn check(m: &Manifest, now: i64, current: Version, signer: &str) -> Result<(
     if m.issued_at > now.saturating_add(MAX_CLOCK_SKEW) {
         return Err(crate::i18n::tf("upd.m_future", &[&when(m.issued_at)]));
     }
-    if m.expires_at <= m.issued_at || m.expires_at - m.issued_at > MAX_VALIDITY {
+    if m.issued_at < 0 || m.expires_at <= m.issued_at || m.expires_at - m.issued_at > MAX_VALIDITY {
         return Err(msg("upd.bad_manifest"));
     }
     if now >= m.expires_at {
@@ -179,8 +177,13 @@ impl Seen {
         if m.release_id < self.release_id || self.min_allowed.is_some_and(|v| m.version < v) {
             return Err(msg("upd.m_rollback"));
         }
-        if norm_fpr(signer).is_some_and(|s| self.revoked.contains(&s)) {
+        let fingerprint = norm_fpr(signer).ok_or_else(|| msg("upd.bad_manifest"))?;
+        if self.revoked.contains(&fingerprint) {
             return Err(msg("upd.m_revoked"));
+        }
+        // Never silently forget a newly revoked key when merging two valid lists.
+        if self.revoked.len() + m.revoked.iter().filter(|f| !self.revoked.contains(f)).count() > MAX_REVOKED {
+            return Err(msg("upd.bad_manifest"));
         }
         Ok(())
     }
@@ -207,8 +210,8 @@ impl Seen {
         s
     }
 
-    /// Unknown or broken lines are skipped: a damaged file can only make the state smaller (what
-    /// deleting it does too), never accept something a good state would refuse.
+    /// Best-effort inspection only. Updates require `parse_strict` so a damaged file cannot
+    /// silently lower a remembered version or drop a revoked key.
     pub fn parse(text: &str) -> Seen {
         let mut s = Seen::default();
         for l in text.lines() {
@@ -277,8 +280,20 @@ pub fn save_seen(p: &Path, s: &Seen) -> Result<(), String> {
     r.map_err(|x| x.to_string())
 }
 
-/// Reads the protected machine-wide rollback floor. Missing is the first-run state; every other
-/// read or parse error is fail-closed because ignoring it would lower the rollback floor.
+/// Serialize the user-side read, check and replacement across GUI and console instances.
+/// Only a missing file is a first run. A damaged file or failed write must be reported.
+pub(crate) fn remember_release(p: &Path, m: &Manifest, signer: &str) -> Result<(), String> {
+    let _guard = crate::lock::acquire(&p.with_file_name("update_seen.lock"), crate::lock::Mode::Exclusive, crate::lock::WAIT)?;
+    let seen = load_strict(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    seen.check(m, signer)?;
+    let next = seen.merged(m);
+    if seen != next {
+        save_seen(p, &next).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    Ok(())
+}
+
+/// Takes the machine-wide state lock inside the privileged helper's protected directory.
 pub fn lock_machine_seen(p: &Path) -> Result<std::fs::File, String> {
     use std::time::{Duration, Instant};
     let lock_path = p.with_file_name("update_seen.lock");
@@ -301,6 +316,10 @@ pub fn lock_machine_seen(p: &Path) -> Result<std::fs::File, String> {
 }
 
 pub fn load_machine_seen(p: &Path) -> Result<Seen, String> {
+    load_strict(p)
+}
+
+fn load_strict(p: &Path) -> Result<Seen, String> {
     match shield_platform::bounded::read_file_limited(p, MAX_SEEN) {
         Ok(b) => {
             let text = std::str::from_utf8(&b).map_err(|_| "update state is not UTF-8".to_string())?;

@@ -322,7 +322,10 @@ impl Settings {
                 (self.strength, self.default_pim, self.keyfile_kib) = (d.strength, d.default_pim, d.keyfile_kib);
                 (self.shred_default, self.naming) = (d.shred_default, d.naming);
             }
-            Category::Update => self.update = d.update,
+            Category::Update => {
+                self.unsuppress(EnvKey::Update);
+                self.update = d.update;
+            }
             Category::Explorer => {
                 (self.show_hidden, self.start_folder, self.sort, self.confirm_delete) = (d.show_hidden, d.start_folder, d.sort, d.confirm_delete);
             }
@@ -332,6 +335,7 @@ impl Settings {
     /// The security-relevant values back to their (safe) defaults.
     pub fn reset_protected(&mut self) {
         let d = Settings::default();
+        self.unsuppress(EnvKey::Update);
         (self.capture_protect, self.mouse_entropy, self.strict_motw) = (d.capture_protect, d.mouse_entropy, d.strict_motw);
         (self.allow_arg_secrets, self.update, self.shred_passes) = (d.allow_arg_secrets, d.update, d.shred_passes);
         (self.auto_lock_min, self.lock_on_minimize, self.allow_reveal, self.clipboard_clear) = (d.auto_lock_min, d.lock_on_minimize, d.allow_reveal, d.clipboard_clear);
@@ -350,6 +354,8 @@ impl Settings {
 
     /// Takes over the protected values of `o` (used to undo a change the password did not allow).
     pub fn copy_protected_from(&mut self, o: &Settings) {
+        self.env_off.retain(|e| e.key == EnvKey::RememberWindowPos);
+        self.env_off.extend(o.env_off.iter().filter(|e| e.key != EnvKey::RememberWindowPos).cloned());
         (self.capture_protect, self.mouse_entropy, self.strict_motw) = (o.capture_protect, o.mouse_entropy, o.strict_motw);
         (self.allow_arg_secrets, self.update, self.shred_passes) = (o.allow_arg_secrets, o.update, o.shred_passes);
         (self.auto_lock_min, self.lock_on_minimize, self.allow_reveal, self.clipboard_clear) = (o.auto_lock_min, o.lock_on_minimize, o.allow_reveal, o.clipboard_clear);
@@ -526,7 +532,16 @@ impl Settings {
     /// Reads the file and checks the MAC of the protected values (`settings_auth::check`). A file
     /// that exists but can't be used gives the defaults with a `load_issues` entry.
     pub fn load_from(p: &Path) -> Settings {
-        let damaged = || Settings { load_issues: vec![FILE.into()], ..Default::default() };
+        Self::read_from(p).unwrap_or_else(|_| {
+            let mut damaged = Settings { load_issues: vec![FILE.into()], ..Default::default() };
+            crate::settings_auth::check(&mut damaged, p, false);
+            damaged
+        })
+    }
+
+    // A failed read is recoverable at startup, but a save must never overwrite a file that
+    // couldn't be read (e.g. a temporary permissions failure). Use the same MAC policy for both.
+    pub(crate) fn read_from(p: &Path) -> Result<Settings, String> {
         let mut legacy = false;
         // 3.1.0 review 3: the size limit applies to the open handle and to the read itself
         // 3.1.0 final (review D): on Linux a settings file another user owns or may write is not used
@@ -538,18 +553,16 @@ impl Settings {
             }
         });
         let mut s = match read {
-            Ok(b) if b.len() <= MAX_FILE => match std::str::from_utf8(&b) {
-                Ok(text) => {
-                    legacy = file_schema(text).is_some_and(|v| v < SCHEMA);
-                    Settings::from_toml(text)
-                }
-                Err(_) => damaged(),
-            },
+            Ok(b) => {
+                let text = std::str::from_utf8(&b).map_err(|x| crate::i18n::tf("set.save_failed", &[&x]))?;
+                legacy = file_schema(text).is_some_and(|v| v < SCHEMA);
+                Settings::from_toml(text)
+            }
             Err(x) if x.kind() == std::io::ErrorKind::NotFound => Settings::default(),
-            _ => damaged(),
+            Err(x) => return Err(crate::i18n::tf("set.save_failed", &[&x])),
         };
         crate::settings_auth::check(&mut s, p, legacy);
-        s
+        Ok(s)
     }
 
     /// Saves what this process changed since `base` (what it loaded or saved last) on top of the
@@ -559,39 +572,25 @@ impl Settings {
     /// Returns the settings now on disk (with this process's runtime state), to use as the new
     /// `base` and current settings.
     pub fn save_merged(&self, base: &Settings, p: &Path, unlocked: Option<&crate::settings_auth::Unlocked>) -> Result<Settings, String> {
-        usable_path(p)?;
-        if let Some(dir) = p.parent() {
-            std::fs::create_dir_all(dir).map_err(|x| crate::i18n::tf("set.save_failed", &[&x]))?;
-        }
-        let _guard = crate::lock::acquire(&p.with_file_name("settings.lock"), crate::lock::Mode::Exclusive, std::time::Duration::from_secs(3))?;
-        let disk = match shield_platform::bounded::read_file_limited(p, MAX_FILE as u64) {
-            Ok(b) if b.len() <= MAX_FILE => std::str::from_utf8(&b).ok().map(Settings::from_toml),
-            _ => None,
-        };
-        let mut merged = match disk {
-            Some(d) => {
-                let mine = rows_of(&self.to_toml());
-                let before = rows_of(&base.to_toml());
-                let mut text = d.to_toml();
-                for (k, v) in &mine {
-                    let changed = before.iter().find(|(bk, _)| bk == k).map(|(_, bv)| bv) != Some(v);
-                    if changed && !k.starts_with("auth_") {
-                        text = set_row(&text, k, v);
-                    }
-                }
-                let mut m = Settings::from_toml(&text);
-                // the settings password entry moves as a whole (its MAC is computed on save)
-                m.auth = if self.auth != base.auth { self.auth.clone() } else { d.auth.clone() };
-                m
+        let _guard = lock_settings(p)?;
+        let disk = Self::read_from(p)?;
+        let mine = rows_of(&self.to_toml());
+        let before = rows_of(&base.to_toml());
+        let mut text = disk.to_toml();
+        for (k, v) in &mine {
+            let changed = before.iter().find(|(bk, _)| bk == k).map(|(_, bv)| bv) != Some(v);
+            if changed && !k.starts_with("auth_") {
+                text = set_row(&text, k, v);
             }
-            None => self.file_view(),
-        };
-        merged.load_issues.clear();
-        merged.tampered = self.tampered;
-        merged.save_to_with(p, unlocked)?;
+        }
+        let mut merged = Settings::from_toml(&text);
+        // Merge only authenticated protected values, even when the user has unlocked this window.
+        merged.auth = if self.auth != base.auth { self.auth.clone() } else { disk.auth };
+        merged.tampered = self.tampered || disk.tampered;
+        let mut merged = merged.save_locked(p, unlocked)?;
         for e in &self.env_off {
-            merged.env_off.push(e.clone());
-            merged.env_switch_off(e.key);
+            // Keep the newly merged on-disk value, which another window may have changed.
+            merged.suppress(e.key, e.reason.clone());
         }
         Ok(merged)
     }
@@ -599,10 +598,13 @@ impl Settings {
     /// Saves. Refused when the protected values differ from the file on disk and `unlocked` is
     /// None (the settings password was not given) while a password is set; see `settings_auth`.
     pub fn save_to_with(&self, p: &Path, unlocked: Option<&crate::settings_auth::Unlocked>) -> Result<(), String> {
-        usable_path(p)?;
+        let _guard = lock_settings(p)?;
+        self.save_locked(p, unlocked).map(|_| ())
+    }
+
+    fn save_locked(&self, p: &Path, unlocked: Option<&crate::settings_auth::Unlocked>) -> Result<Settings, String> {
         crate::settings_auth::authorize(self, p, unlocked)?;
-        let sealed = crate::settings_auth::with_mac(self, p, unlocked)?;
-        sealed.write_file(p)
+        crate::settings_auth::save_authorized(self, p, unlocked)
     }
 
     /// Applies the entropy source switches (call after loading or changing settings).
@@ -669,6 +671,11 @@ fn usable_path(p: &Path) -> Result<(), String> {
     } else {
         Err(crate::i18n::t("set.no_save_dir").into())
     }
+}
+
+fn lock_settings(p: &Path) -> Result<crate::lock::FileLock, String> {
+    usable_path(p)?;
+    crate::lock::acquire(&p.with_file_name("settings.lock"), crate::lock::Mode::Exclusive, crate::lock::WAIT)
 }
 
 /// Largest settings file that is read (a bigger one is treated as damaged).
@@ -754,17 +761,26 @@ pub fn settings_path() -> Result<PathBuf, String> {
     Ok(data_dir()?.join(FILE))
 }
 
-/// "Delete settings file" button: the defaults apply from the next start.
-/// Also the recovery for a forgotten settings password: every setting returns to its default and
-/// the password is gone. Containers are not affected (their keys never depend on settings).
+/// Delete an unprotected settings file. Protected preferences require the current unlock.
 pub fn delete_file() -> Result<(), String> {
-    let p = settings_path()?;
-    crate::settings_auth::forget_key(&p);
-    match std::fs::remove_file(p) {
-        Ok(()) => Ok(()),
-        Err(x) if x.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(x) => Err(x.to_string()),
+    delete_file_with(&settings_path()?, None)
+}
+
+/// A different window may have created or changed the password since this window opened.
+/// Recheck it under the same lock as the deletion.
+pub fn delete_file_with(p: &Path, unlocked: Option<&crate::settings_auth::Unlocked>) -> Result<(), String> {
+    let _guard = lock_settings(p)?;
+    let mut disk = Settings::read_from(p)?;
+    if disk.auth.is_some() {
+        let u = unlocked.ok_or_else(|| crate::i18n::coded(crate::settings_auth::C_NEED_PW, "set.pw_needed"))?;
+        crate::settings_auth::clear_password(&mut disk, u)?;
     }
+    match std::fs::remove_file(p) {
+        Ok(()) => {}
+        Err(x) if x.kind() == std::io::ErrorKind::NotFound => {}
+        Err(x) => return Err(x.to_string()),
+    }
+    crate::settings_auth::remove_key(p)
 }
 
 #[cfg(test)]

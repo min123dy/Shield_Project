@@ -43,16 +43,21 @@ pub fn view(ui: &mut egui::Ui, sh: &mut Shell) {
             }
             ui.add_space(12.0);
             if ui.button(t("set.reset_cat")).clicked() {
-                let c = sh.set_cat;
-                sh.set.reset(c);
+                sh.reset_preferences(Some(sh.set_cat));
             }
             if ui.button(t("set.reset_all")).clicked() {
-                sh.set = Settings::default();
+                sh.reset_preferences(None);
             }
-            if ui.button(t("set.delete_file")).on_hover_text(t("set.delete_file_hover")).clicked() {
-                match delete_file() {
-                    Ok(()) => sh.msg(true, t("set.deleted")),
-                    Err(x) => sh.msg(false, x),
+            let can_delete = !sh.auth.busy() && (sh.set.auth.is_none() || sh.unlocked.is_some());
+            if ui.add_enabled(can_delete, egui::Button::new(t("set.delete_file"))).on_disabled_hover_text(t("set.pw_locked_hint")).on_hover_text(t("set.delete_file_hover")).clicked() {
+                match delete_file_with(&sh.settings_file, sh.unlocked.as_ref()) {
+                    Ok(()) => sh.settings_deleted(),
+                    Err(x) => {
+                        if crate::i18n::has_code(&x, crate::settings_auth::C_NEED_PW) {
+                            sh.refresh_protected();
+                        }
+                        sh.msg(false, x);
+                    }
                 }
             }
         });

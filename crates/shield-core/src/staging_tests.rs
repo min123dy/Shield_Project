@@ -42,6 +42,29 @@ fn round_trip_and_unique_temp_names() {
 }
 
 #[test]
+fn relative_output_records_a_stable_absolute_parent() {
+    with_journal(|_| {
+        let st = Stage::create(Path::new(".")).unwrap();
+        let rows = read_list().unwrap();
+        assert!(rows[0].parent.is_absolute());
+        assert_eq!(rows[0].path(), st.path);
+        assert!(st.items().unwrap().is_empty());
+        st.finish().unwrap();
+        assert!(read_list().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn a_failed_directory_listing_is_not_an_empty_stage() {
+    with_journal(|dir| {
+        let st = Stage::create(dir).unwrap();
+        fs::remove_dir(&st.path).unwrap();
+        assert!(st.items().is_err());
+        st.finish().unwrap();
+    });
+}
+
+#[test]
 fn dead_owner_and_reused_pid_are_leftovers() {
     with_journal(|d| {
         let dead = stage_dir(d);

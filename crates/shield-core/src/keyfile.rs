@@ -17,26 +17,47 @@ use zeroize::Zeroizing;
 pub const KF_DEFAULT_KIB: u32 = 1;
 pub const KF_MAX_KIB: u32 = 1024;
 
+// Keep support for explicitly selected links, but only read a resolved regular file.
+fn open_key(p: &Path) -> R<File> {
+    fs::canonicalize(p).and_then(|real| crate::sysinfo::open_regular(&real)).map_err(|x| tf("kf.open", &[&p.display(), &x]))
+}
+
+fn check_key(p: &Path, original: &File, before: &fs::Metadata, remaining: u64) -> R<()> {
+    let current = open_key(p)?;
+    let a = crate::sysinfo::file_id(original).map_err(e)?;
+    let b = crate::sysinfo::file_id(&current).map_err(e)?;
+    let after = current.metadata().map_err(e)?;
+    if remaining != 0 || a.vol != b.vol || a.idx != b.idx || before.len() != after.len() || before.modified().ok() != after.modified().ok() {
+        return Err(tf("man.changed", &[&p.display()]));
+    }
+    Ok(())
+}
+
 /// Hashes one key file; rejects empty files and files made of one repeated byte.
 fn hash_one(p: &Path) -> R<Zeroizing<[u8; 64]>> {
-    let m = fs::metadata(p).map_err(|x| tf("kf.open", &[&p.display(), &x]))?;
+    let mut f = open_key(p)?;
+    let m = f.metadata().map_err(e)?;
     if !m.is_file() || m.len() == 0 {
         return Err(tf("kf.unusable", &[&p.display()]));
     }
-    let mut f = File::open(p).map_err(e)?;
+    let mut remaining = m.len();
     let mut h = Sha3_512::new();
     let mut buf = Zeroizing::new(vec![0u8; 64 * 1024]);
     let mut first: Option<u8> = None;
     let mut uniform = true;
-    loop {
-        let n = f.read(&mut buf).map_err(e)?;
+    while remaining > 0 {
+        crate::progress::check_cancel()?;
+        let limit = remaining.min(buf.len() as u64) as usize;
+        let n = f.read(&mut buf[..limit]).map_err(e)?;
         if n == 0 {
             break;
         }
+        remaining -= n as u64;
         let b0 = *first.get_or_insert(buf[0]);
         uniform &= buf[..n].iter().all(|&b| b == b0);
         h.update(&buf[..n]);
     }
+    check_key(p, &f, &m, remaining)?;
     if uniform {
         return Err(tf("kf.uniform", &[&p.display()]));
     }
@@ -52,9 +73,8 @@ pub fn keyfile_material(files: &[PathBuf]) -> R<Zeroizing<[u8; 64]>> {
         hs.push(*hash_one(p)?);
     }
     let n = hs.len();
-    hs.sort();
-    hs.dedup();
-    if hs.len() != n {
+    hs.sort_unstable();
+    if hs.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(t("kf.duplicate").into());
     }
     let mut h = Sha3_512::new();
@@ -135,6 +155,21 @@ mod tests {
         assert!(generate_keyfile(&d.join("b"), KF_MAX_KIB + 1).is_err());
         generate_keyfile(&d.join("c"), KF_MAX_KIB).unwrap();
         assert_eq!(fs::metadata(d.join("c")).unwrap().len(), 1024 * 1024);
+        let _ = fs::remove_dir_all(d);
+    }
+    #[test]
+    fn changed_or_incomplete_key_file_cannot_supply_a_digest() {
+        let d = dir();
+        let p = d.join("key");
+        fs::write(&p, b"first").unwrap();
+        let original = open_key(&p).unwrap();
+        let before = original.metadata().unwrap();
+        assert!(check_key(&p, &original, &before, 0).is_ok());
+        assert!(check_key(&p, &original, &before, 1).is_err());
+        fs::rename(&p, d.join("old")).unwrap();
+        fs::write(&p, b"other").unwrap();
+        assert!(check_key(&p, &original, &before, 0).is_err());
+        drop(original);
         let _ = fs::remove_dir_all(d);
     }
     #[cfg(windows)]

@@ -62,7 +62,7 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, cur: &mut T, items: &[(T, &s
 pub fn secret_field(ui: &mut egui::Ui, id: &str, buf: &mut SecretBuf, placeholder: &str, allow_reveal: bool) {
     let eid = egui::Id::new(id);
     let reveal_id = eid.with("reveal");
-    let mut reveal = allow_reveal && ui.data(|d| d.get_temp::<bool>(reveal_id)).unwrap_or(false);
+    let mut reveal = allow_reveal && ui.is_enabled() && !buf.is_empty() && ui.data(|d| d.get_temp::<bool>(reveal_id)).unwrap_or(false);
     ui.horizontal(|ui| {
         let size = vec2((ui.available_width() - if allow_reveal { 70.0 } else { 0.0 }).clamp(120.0, 400.0), 28.0);
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -71,7 +71,7 @@ pub fn secret_field(ui: &mut egui::Ui, id: &str, buf: &mut SecretBuf, placeholde
         if resp.clicked() {
             ui.memory_mut(|m| m.request_focus(eid));
         }
-        let focused = ui.memory(|m| m.has_focus(eid));
+        let focused = ui.is_enabled() && ui.memory(|m| m.has_focus(eid));
         if focused {
             ui.input(|i| {
                 for ev in &i.events {
@@ -86,6 +86,14 @@ pub fn secret_field(ui: &mut egui::Ui, id: &str, buf: &mut SecretBuf, placeholde
                     }
                 }
             });
+        }
+        // Include settings and confirmation fields; a submission may consume
+        // the buffer in this same frame before any window-level cleanup runs.
+        if buf.pasted && ui.data(|d| d.get_temp::<bool>(egui::Id::new("shield_clear_paste"))).unwrap_or(false) {
+            if !crate::sysinfo::clear_clipboard() {
+                ui.ctx().output_mut(|o| o.copied_text = " ".into());
+            }
+            buf.pasted = false;
         }
         let v = ui.visuals();
         let col = if focused { pal().accent } else { v.widgets.inactive.bg_stroke.color };

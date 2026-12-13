@@ -22,7 +22,7 @@ impl EncApp {
     }
 
     /// Where the container(s) go: one path per job (bundled or a single item) or one per item.
-    fn outputs(&self) -> Option<Vec<(Vec<PathBuf>, PathBuf)>> {
+    fn outputs(&mut self) -> Option<Vec<(Vec<PathBuf>, PathBuf)>> {
         let items = &self.items;
         let together = items.len() == 1 || self.sh.set.ui.bundle;
         let auto = if items.len() == 1 { default_output(&items[0], self.sh.set.naming) } else { bundle_output(items) };
@@ -40,20 +40,15 @@ impl EncApp {
             return Some(vec![(items.clone(), dst)]);
         }
         let dir = if self.sh.set.ui.choose_dest { Some(rfd::FileDialog::new().set_title(t("dlg.out_folder")).pick_folder()?) } else { None };
-        items
-            .iter()
-            .map(|p| {
-                let out = match &dir {
-                    Some(d) => default_output(&d.join(p.file_name()?), self.sh.set.naming),
-                    None => default_output(p, self.sh.set.naming),
-                };
-                Some((vec![p.clone()], out?))
-            })
-            .collect()
+        let Some(paths) = crate::outname::separate_outputs(items, dir.as_deref(), self.sh.set.naming) else {
+            self.sh.msg(false, t("eng.no_name"));
+            return None;
+        };
+        Some(items.iter().cloned().map(|p| vec![p]).zip(paths).collect())
     }
 
     pub fn start_encrypt(&mut self) {
-        if self.items.is_empty() {
+        if self.busy() || !self.encrypt_problems().is_empty() {
             return;
         }
         let Some(jobs) = self.outputs() else { return };
@@ -78,6 +73,7 @@ impl EncApp {
             stages.push(ST_TRIM);
         }
         self.kf_only_ack = false;
+        self.shred_ack = false;
         self.spawn(t("job.encrypt"), stages, move || {
             let c = Cred { pw, kf: keyfile_opt(&kfs)?, pim };
             if jobs.len() == 1 {
@@ -86,9 +82,19 @@ impl EncApp {
             // one container per item: go on after a failure, report every item
             let (mut ok, mut fails) = (0usize, Vec::new());
             for (srcs, dst) in &jobs {
+                if cancelled() {
+                    fails.push(cancelled_msg());
+                    break;
+                }
                 match do_encrypt_many(srcs, dst, &c, &opts) {
                     Ok(_) => ok += 1,
-                    Err(e) => fails.push(format!("{}: {e}", srcs[0].display())),
+                    Err(e) => {
+                        let stop = is_cancel(&e);
+                        fails.push(format!("{}: {e}", crate::archive::display_name(&srcs[0].display().to_string())));
+                        if stop {
+                            break;
+                        }
+                    }
                 }
             }
             let head = tf("multi.done", &[&ok, &jobs.len()]);
@@ -97,7 +103,7 @@ impl EncApp {
     }
 
     pub fn start_decrypt(&mut self) {
-        if !self.decrypt_problems().is_empty() {
+        if self.busy() || !self.decrypt_problems().is_empty() {
             return;
         }
         let Some(src) = self.selected.clone() else { return };
@@ -117,6 +123,9 @@ impl EncApp {
     }
 
     pub fn start_rekey(&mut self) {
+        if self.busy() || !self.rekey_problems().is_empty() {
+            return;
+        }
         let Some(src) = self.selected.clone() else { return };
         let (old_pw, new_pw) = match (self.pw.take(), self.new_pw.take()) {
             (Ok(a), Ok(b)) => (a, b),

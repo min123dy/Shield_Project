@@ -1,4 +1,4 @@
-SHIELD 3.1.1 - Release signing key operation and rotation
+SHIELD 3.2.0 - Release signing key operation and rotation
 =========================================================
 Korean: docs\07_서명키_교체.txt
 

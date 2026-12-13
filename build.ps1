@@ -7,7 +7,7 @@
 #   -PublicKeyPath key.asc                       SHIELD_PUBKEY_PATH (default keys\release_key.asc)
 #                                                embedded for update / integrity checks
 #   -Sign | -NoSign                              SHIELD_SIGN=y|n  (asks when neither)
-#   -Variants msi,portable,console               SHIELD_VARIANTS  (default: all three)
+#   -Variants msi,portable,console,sdk               SHIELD_VARIANTS  (default: all four)
 #   -Culture ko-KR|en-US                         MSI language (default ko-KR)
 #   -MergeManifest <file>                        add the lines of another release manifest
 #                                                (e.g. the Linux packages) before signing
@@ -125,9 +125,9 @@ if ($Stage -eq 'package') { $doSign = $false }
 # "-Variants msi,portable" from PowerShell arrives as an array, from cmd / -File as one string
 $Variants = @($Variants | Where-Object { $_ }) -join ','
 if (-not $Variants) { $Variants = $env:SHIELD_VARIANTS }
-if (-not $Variants) { $Variants = "msi,portable,console" }
+if (-not $Variants) { $Variants = "msi,portable,console,sdk" }
 $want = @($Variants -split '[,\s]+' | Where-Object { $_ })
-foreach ($v in $want) { if ($v -notin @('msi', 'portable', 'console')) { throw "알 수 없는 변형: $v (msi, portable, console)" } }
+foreach ($v in $want) { if ($v -notin @('msi', 'portable', 'console', 'sdk')) { throw "알 수 없는 변형: $v (msi, portable, console, sdk)" } }
 
 # public key: embedded in the programs; with -Sign also the signing key
 $keyItem = Get-Item -LiteralPath $PublicKeyPath -ErrorAction SilentlyContinue
@@ -226,7 +226,16 @@ try {
         $rel = Join-Path $root "target\release"
         foreach ($f in @("shield-gui.exe", "shield.exe")) { if (-not (Test-Path -LiteralPath (Join-Path $rel $f) -PathType Leaf)) { throw "빌드 결과가 없습니다: $f" } }
         # the stage folder holds exactly this build's programs (no .sig from an earlier run)
-        if (Test-Path -LiteralPath $BinDir) { Remove-Item -LiteralPath $BinDir -Recurse -Force }
+        # Never recursively delete a directory supplied by the caller.
+        if (Test-Path -LiteralPath $BinDir) {
+            $existing = Get-Item -LiteralPath $BinDir -Force
+            if (-not $existing.PSIsContainer -or ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Invalid stage directory: $BinDir" }
+            if (Get-ChildItem -LiteralPath $BinDir -Force | Select-Object -First 1) {
+                $stageRoot = [IO.Path]::GetFullPath((Join-Path $root 'target\stage')) + '\'
+                if (-not $existing.FullName.StartsWith($stageRoot, [StringComparison]::OrdinalIgnoreCase)) { throw "Choose an empty -BinDir: $BinDir" }
+                Rename-Item -LiteralPath $existing.FullName -NewName ($existing.Name + '.previous-' + [guid]::NewGuid().ToString('N'))
+            }
+        }
         New-Item -ItemType Directory -Force -Path (Join-Path $BinDir "console") | Out-Null
         Copy-Item -LiteralPath (Join-Path $rel "shield-gui.exe") -Destination $gui
         Copy-Item -LiteralPath (Join-Path $rel "shield.exe") -Destination $cli
@@ -235,6 +244,13 @@ try {
             & cargo build --release --locked --manifest-path $manifestPath --config $remapConfig -p shield-cli --no-default-features --target-dir (Join-Path $root "target\console")
             Assert-ExitCode "콘솔 빌드"
             Copy-Item -LiteralPath (Join-Path $root "target\console\release\shield.exe") -Destination $consoleExe
+        }
+        if ('sdk' -in $want) {
+            Step "Native SDK (x64)"
+            & cargo build --release --locked --manifest-path $manifestPath --config $remapConfig -p shield-sdk
+            Assert-ExitCode "SDK"
+            Copy-Item -LiteralPath (Join-Path $rel 'shield_sdk.dll') -Destination $BinDir
+            Copy-Item -LiteralPath (Join-Path $rel 'shield_sdk.dll.lib') -Destination (Join-Path $BinDir 'shield_sdk.lib')
         }
         # programs are signed before packaging, so the installed copies can check themselves
         if ($doSign) {
@@ -331,12 +347,19 @@ try {
             $packages += $c
         }
 
+        if ('sdk' -in $want) {
+            $sdk = Join-Path $distDir "Shield_SDK_v${version}_windows_x64.zip"
+            $sdkFiles = @('shield_sdk.dll','shield_sdk.lib' | ForEach-Object { Join-Path $BinDir $_ })
+            $sdkFiles += @('crates/shield-sdk/include/shield.h','crates/shield-sdk/example.c','crates/shield-sdk/shield.py','crates/shield-sdk/README.md','LICENSE' | ForEach-Object { Join-Path $root $_ })
+            Compress-Archive -LiteralPath $sdkFiles -DestinationPath $sdk -CompressionLevel Optimal
+            $packages += $sdk
+        }
         # ------------------------------------------------------------------ 4. source zip
         Step "소스 zip"
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
         $zipPath = Join-Path $distDir "Shield_Project_v${version}.zip"
-        $excludeDirs = @('target', 'dist', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '_unused', '.codex', '.agents', '.aws', '.ssh')
-        $excludeExt = @('.msi', '.wixpdb', '.sig', '.gpg', '.kbx', '.key', '.pem', '.pfx', '.p12', '.zip', '.shd', '.tmp', '.part')
+        $excludeDirs = @('target', 'dist', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '__pycache__', '_unused', '.codex', '.agents', '.aws', '.ssh')
+        $excludeExt = @('.msi', '.wixpdb', '.sig', '.gpg', '.kbx', '.key', '.pem', '.pfx', '.p12', '.zip', '.dll', '.exe', '.so', '.lib', '.pyc', '.shd', '.tmp', '.part')
         # Prune before descending. Even reading a build or test directory can require
         # different permissions. Do not follow symlinks or junctions outside the tree.
         function Get-ShieldSourceFiles([string]$Directory) {
@@ -373,7 +396,7 @@ try {
     if (-not $doManifest) { Write-Host "완료 / done ($Stage)" -ForegroundColor Green; return }
     if (-not $doPackage) {
         if (-not (Test-Path -LiteralPath $distDir)) { throw "dist\ 가 없습니다 (먼저 -Stage package)" }
-        $names = @("Shield_v${version}_x64.msi", "Shield_v${version}_x64_portable.exe", "shield-console_v${version}_windows_x64.exe", "Shield_Project_v${version}.zip")
+        $names = @("Shield_SDK_v${version}_windows_x64.zip", "Shield_v${version}_x64.msi", "Shield_v${version}_x64_portable.exe", "shield-console_v${version}_windows_x64.exe", "Shield_Project_v${version}.zip")
         $packages = @($names | ForEach-Object { Join-Path $distDir $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
         if ($packages.Count -eq 0) { throw "dist\ 에 패키지가 없습니다." }
     }

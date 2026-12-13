@@ -85,6 +85,11 @@ fn several_items_bundled_or_separate() {
     assert!(d.join("Set.shd").is_file(), "one container named after the folder");
     run(&["encrypt", "--separate", s(&a), s(&b)]).unwrap();
     assert!(d.join("a.txt.shd").is_file() && d.join("b.txt.shd").is_file());
+    run(&["encrypt", "--separate", s(&a), "-o", s(&d)]).unwrap();
+    assert!(d.join("a.txt (2).shd").is_file(), "a single input still uses the requested directory");
+    let missing = d.join("missing-dir");
+    assert!(run(&["encrypt", "--separate", s(&a), "-o", s(&missing)]).is_err());
+    assert!(!missing.exists(), "a folder name must never be used as a container filename");
     let e = run(&["encrypt", s(&d.join("missing.txt"))]).unwrap_err();
     assert!(e.contains("missing.txt"));
     let _ = std::fs::remove_dir_all(d.parent().unwrap());

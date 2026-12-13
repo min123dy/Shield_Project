@@ -1,6 +1,6 @@
-■ Shield 3.1.1 setup - please read the warnings and the short guide
+■ Shield 3.2.0 setup - please read the warnings and the short guide
 
-An installed Shield (2.1.0, 3.0.0 and its betas included) is removed automatically and upgraded to 3.1.1, whatever its
+An installed Shield (2.1.0, 3.0.0 and its betas included) is removed automatically and upgraded to 3.2.0, whatever its
 installer language.
 3.0 opens 2.x containers unchanged. The 1.x format is not opened: decrypt 1.x files with 1.x first.
 
@@ -17,7 +17,7 @@ installer language.
 - Screen capture protection (on by default) only blocks software capture such as screenshots and recordings.
 - This installer has no Authenticode signature, so SmartScreen ("Windows protected your PC") and UAC's "Unknown
   publisher" may appear. Verify the OpenPGP signature with the .sig and VERIFY.txt before installing:
-    gpg --import <key.asc>  ->  gpg --fingerprint <fingerprint>  ->  gpg --verify Shield_v3.1.1_x64.msi.sig Shield_v3.1.1_x64.msi
+    gpg --import <key.asc>  ->  gpg --fingerprint <fingerprint>  ->  gpg --verify Shield_v3.2.0_x64.msi.sig Shield_v3.2.0_x64.msi
   Compare the fingerprint with the one the developer published outside the repository (release notes, web page ...).
 - Update checks are off by default. When turned on, Shield only contacts GitHub, sends no identifying
   information, and installs a correctly signed newer version only after asking.

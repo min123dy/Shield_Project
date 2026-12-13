@@ -6,7 +6,7 @@
 #   --repo https://github.com/<owner>/<repo>   SHIELD_REPO_URL   (empty: no link, no updates)
 #   --pubkey key.asc                           SHIELD_PUBKEY_PATH (default keys/release_key.asc)
 #   --sign | --no-sign                         SHIELD_SIGN=y|n
-#   --variants deb,appimage,console,rpm,zip    SHIELD_VARIANTS   (default deb,appimage,console,zip)
+#   --variants deb,appimage,console,rpm,zip,sdk    SHIELD_VARIANTS   (default deb,appimage,console,zip,sdk)
 #   --zig            build the static console binary with cargo-zigbuild (also for aarch64)
 #   --arch x86_64|aarch64   console target (default: this machine; deb/AppImage: always native)
 #   --merge-manifest <file>   add the lines of another manifest (e.g. the Windows packages)
@@ -26,7 +26,7 @@ cd "$(dirname "$0")"
 ROOT=$(pwd)
 
 repo=${SHIELD_REPO_URL:-}; pubkey=${SHIELD_PUBKEY_PATH:-}; sign=${SHIELD_SIGN:-}
-variants=${SHIELD_VARIANTS:-deb,appimage,console,zip}
+variants=${SHIELD_VARIANTS:-deb,appimage,console,zip,sdk}
 zig=0; arch=$(uname -m); merge=""; gpghome=""; skip_tests=0; stage=all; bindir=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -86,7 +86,7 @@ case "$sign" in y|yes|1|true) sign=y ;; *) sign=n ;; esac
 if [ "$stage" = package ]; then sign=n; fi
 IFS=', ' read -r -a want <<< "$variants"
 has() { local v; for v in "${want[@]}"; do [ "$v" = "$1" ] && return 0; done; return 1; }
-for v in "${want[@]}"; do case "$v" in deb|appimage|console|rpm|zip) ;; *) die "unknown variant: $v" ;; esac; done
+for v in "${want[@]}"; do case "$v" in deb|appimage|console|rpm|zip|sdk) ;; *) die "unknown variant: $v" ;; esac; done
 case "$arch" in x86_64|amd64) arch=x86_64; deb_arch=amd64; short=x64 ;; aarch64|arm64) arch=aarch64; deb_arch=arm64; short=arm64 ;; *) die "unsupported arch: $arch" ;; esac
 native=$(uname -m); [ "$native" = arm64 ] && native=aarch64
 version=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"/\1/p' Cargo.toml | head -1)
@@ -160,7 +160,15 @@ if in_stage build; then
         sh installer/linux/tests/nautilus_scripts_test.sh
     fi
     # the stage folder holds exactly this build's programs (no .sig from an earlier run)
-    rm -rf "$bindir"; mkdir -p "$bindir"
+    # Never recursively delete an arbitrary --bin-dir.
+    [ ! -L "$bindir" ] || die "stage directory cannot be a symlink"
+    if [ -d "$bindir" ] && [ -n "$(ls -A "$bindir")" ]; then
+        case "$bindir" in
+            "$ROOT"/target/stage/*) mv -T -- "$bindir" "$bindir.previous-$(date +%s)-$$" ;;
+            *) die "choose an empty --bin-dir: $bindir" ;;
+        esac
+    fi
+    mkdir -p "$bindir"
     if has deb || has appimage || has rpm; then
         step "release build: shield, shield-gui ($native)"
         cargo build --release --locked --config "$remap_config" -p shield-gui -p shield-cli
@@ -179,6 +187,11 @@ if in_stage build; then
         if [ $zig = 1 ]; then cargo zigbuild --release --locked --config "$remap_config" -p shield-cli --no-default-features --target "$t"
         else cargo build --release --locked --config "$remap_config" -p shield-cli --no-default-features --target "$t"; fi
         install -m 0755 "$target/$t/release/shield" "$bindir/shield-console_$arch"
+    fi
+    if has sdk; then
+        step "Native SDK ($native)"
+        cargo build --release --locked --config "$remap_config" -p shield-sdk
+        install -m 0755 "$target/release/libshield_sdk.so" "$bindir/libshield_sdk.so"
     fi
     echo "programs: $bindir"
 fi
@@ -341,6 +354,14 @@ EOF
     packages+=("$out")
 fi
 
+if has sdk; then
+    step "Package SDK"
+    out="$dist/Shield_SDK_v${version}_linux_${native}.tar.gz"
+    tar -czf "$out" --owner=0 --group=0 --numeric-owner -C "$bindir" libshield_sdk.so \
+        -C "$ROOT/crates/shield-sdk" README.md example.c shield.py -C include shield.h -C "$ROOT" LICENSE
+    packages+=("$out")
+fi
+
 # ------------------------------------------------------------------ 6. source zip
 if has zip; then
     step "source zip"
@@ -348,8 +369,8 @@ if has zip; then
     python3 - "$ROOT" "$out" <<'EOF'
 import os, re, sys, zipfile
 root, out = sys.argv[1], sys.argv[2]
-skip_dirs = {'target', 'dist', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '_unused', '.codex', '.agents', '.aws', '.ssh'}
-skip_ext = {'.msi', '.wixpdb', '.sig', '.gpg', '.kbx', '.key', '.pem', '.pfx', '.p12', '.zip', '.shd', '.tmp', '.part', '.asc'}
+skip_dirs = {'target', 'dist', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '__pycache__', '_unused', '.codex', '.agents', '.aws', '.ssh'}
+skip_ext = {'.msi', '.wixpdb', '.sig', '.gpg', '.kbx', '.key', '.pem', '.pfx', '.p12', '.zip', '.dll', '.exe', '.so', '.lib', '.pyc', '.shd', '.tmp', '.part', '.asc'}
 n = 0
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for d, dirs, files in os.walk(root):
@@ -383,7 +404,7 @@ fi # package stage
 in_stage manifest || { echo "done ($stage)"; exit 0; }
 if [ "$stage" = manifest ]; then
     [ -d "$dist" ] || die "no dist/ (run --stage package first)"
-    for f in "$dist/shield_v${version}_${deb_arch}.deb" "$dist/Shield_v${version}_${native}.AppImage" "$dist/shield_v${version}_${native}.rpm" \
+    for f in "$dist/Shield_SDK_v${version}_linux_${native}.tar.gz" "$dist/shield_v${version}_${deb_arch}.deb" "$dist/Shield_v${version}_${native}.AppImage" "$dist/shield_v${version}_${native}.rpm" \
              "$dist/shield-console_v${version}_linux_${short}" "$dist/Shield_Project_v${version}.zip"; do
         if [ -f "$f" ]; then packages+=("$f"); fi
     done

@@ -112,10 +112,15 @@ fn write_list(v: &[Entry]) -> R<()> {
     let r = (|| -> std::io::Result<()> {
         let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         for en in v {
-            if en.parent.to_string_lossy().contains(['\t', '\n', '\r']) {
+            let parent = en.parent.to_str().ok_or_else(|| std::io::Error::other("non-Unicode staging path"))?;
+            if parent.contains(['\t', '\n', '\r']) {
                 return Err(std::io::Error::other("tab/newline in path"));
             }
-            writeln!(f, "{}{TAB}{}{TAB}{}{TAB}{}", en.pid, en.start, en.parent.display(), en.name)?;
+            writeln!(f, "{}{TAB}{}{TAB}{parent}{TAB}{}", en.pid, en.start, en.name)?;
+        }
+        // Keep the old, readable journal if adding a row would exceed its read limit.
+        if f.metadata()?.len() > MAX_JOURNAL {
+            return Err(std::io::Error::other("staging journal full"));
         }
         f.sync_all()?;
         drop(f);
@@ -168,8 +173,10 @@ pub fn leftovers() -> R<Vec<Entry>> {
     let _g = journal_lock()?;
     let v = read_list()?;
     // a running owner may have registered a folder it has not created yet: keep its entries
-    let (keep, gone): (Vec<_>, Vec<_>) =
-        v.into_iter().partition(|en| owner_alive(en) || fs::symlink_metadata(en.path()).is_ok());
+    // Access denied and I/O errors must keep the entry: plaintext may still exist.
+    let (keep, gone): (Vec<_>, Vec<_>) = v.into_iter().partition(|en| {
+        owner_alive(en) || !fs::symlink_metadata(en.path()).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    });
     if !gone.is_empty() {
         write_list(&keep)?;
     }
@@ -231,7 +238,8 @@ pub fn reset_journal(scan_dir: Option<&Path>) -> R<Vec<Entry>> {
     write_list(&[])?;
     let mut found = Vec::new();
     if let Some(d) = scan_dir {
-        for en in fs::read_dir(d).map_err(e)?.flatten() {
+        for en in fs::read_dir(d).map_err(e)? {
+            let en = en.map_err(e)?;
             let name = en.file_name().to_string_lossy().into_owned();
             if is_stage_name(&name) {
                 found.push(Entry { pid: 0, start: 0, parent: d.to_path_buf(), name });
@@ -251,6 +259,8 @@ impl Stage {
     /// Journal first, folder second: a crash between the two leaves an entry for a missing folder
     /// (cleaned silently), never a folder without an entry.
     pub fn create(parent: &Path) -> R<Stage> {
+        // A later run can start in a different working directory.
+        let parent = std::path::absolute(parent).map_err(e)?;
         let path = parent.join(format!(".shd_{}_x", rand_hex()?));
         let (pid, start) = me();
         register_as(pid, start, &path).map_err(|x| tf("stage.not_recorded", &[&x]))?;
@@ -268,11 +278,20 @@ impl Stage {
         Ok(st)
     }
 
+    /// A partial listing could silently discard successfully extracted files during cleanup.
+    pub(crate) fn items(&self) -> R<Vec<PathBuf>> {
+        fs::read_dir(&self.path).map_err(e)?.map(|entry| entry.map(|d| d.path()).map_err(e)).collect()
+    }
+
     /// Removes the (now empty or remaining) folder. An error means plaintext may remain; the journal
     /// entry then stays so the next start reports it.
     pub fn finish(mut self) -> R<()> {
         self.done = true;
-        let r = if fs::symlink_metadata(&self.path).is_ok() { crate::wipe::shred_own_tree(&self.path) } else { Ok(()) };
+        let r = match fs::symlink_metadata(&self.path) {
+            Ok(_) => crate::wipe::shred_own_tree(&self.path),
+            Err(x) if x.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(x) => Err(e(x)),
+        };
         r.and_then(|_| unregister(&self.path)).map_err(|x| tf("stage.cleanup_failed", &[&self.path.display(), &x]))
     }
 

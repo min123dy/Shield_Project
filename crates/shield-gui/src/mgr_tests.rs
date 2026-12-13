@@ -25,6 +25,35 @@ fn app_with_container() -> (MgrApp, PathBuf, PathBuf) {
 }
 
 #[test]
+fn a_completed_job_does_not_reopen_a_locked_window() {
+    let (mut app, shd, dir) = app_with_container();
+    let opened = container::open(&shd, cred("manager test password", 0)).unwrap();
+    app.spawn("test", vec![], move || Ok(Out { opened: Some(opened), res: Ok("private listing".to_string()) }));
+    app.close_container();
+    for _ in 0..500 {
+        app.poll_job();
+        if !app.busy() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!app.busy() && app.open.is_none() && app.children.is_empty());
+    assert!(!app.sh.status.contains("private listing"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn changing_the_target_discards_pending_credentials() {
+    let dir = tmpdir();
+    let mut app = MgrApp::new(Settings::default(), Some(dir.join("a.shd")));
+    app.pw.push_str("typed");
+    app.keyfiles.push(dir.join("key"));
+    app.go(Some(dir.clone()));
+    assert!(app.pending.is_none() && app.pw.is_empty() && app.keyfiles.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn closing_wipes_listing_and_secrets() {
     let (mut app, shd, dir) = app_with_container();
     assert_eq!(app.pending.as_deref(), Some(shd.as_path()));

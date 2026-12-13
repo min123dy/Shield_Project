@@ -108,6 +108,7 @@ pub static T: crate::i18n::Table = &[
     ("cli.o_output_enc", "만들 컨테이너 (--separate이면 컨테이너를 둘 폴더)"),
     ("cli.o_output_dec", "풀어 둘 폴더"),
     ("cli.o_separate", "항목마다 컨테이너 하나"),
+    ("cli.need_output_dir", "--separate에서는 --output에 기존 폴더를 지정하세요. {} 경로를 확인하세요."),
     ("cli.o_shred", "끝나면 원본을 덮어쓰고 삭제 (먼저 대상을 최대 20개까지 보여 주고 묻습니다. 터미널이 아니면 --yes가 있어야 합니다)"),
     ("cli.o_shred_add", "끝나면 추가한 원본을 덮어쓰고 삭제 (먼저 묻습니다)"),
     ("cli.o_passes", "덮어쓰기 횟수 (기본값은 설정)"),

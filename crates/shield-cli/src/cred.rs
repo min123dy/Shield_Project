@@ -90,6 +90,9 @@ impl Ctx {
         let mut b = self.password(o_pw, t(if new { "cli.pw_new_prompt" } else { "cli.pw_prompt" }))?;
         if !from_arg {
             let mut b2 = secret::read(t("cli.pw_again_prompt"), self.mode())?;
+            if b2.overflow {
+                return Err(tf("ui.pw_too_long", &[&crate::harden::SECRET_CAP]));
+            }
             if !b.ct_eq(&b2) {
                 return Err(t(if new { "p.new_confirm" } else { "p.confirm" }).into());
             }

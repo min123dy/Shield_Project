@@ -22,9 +22,13 @@ use std::{
     io::{self, BufWriter, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
-use unicode_normalization::UnicodeNormalization;
 
 pub use crate::format::DEFAULT_PIM;
+
+/// Interrupted is retried by read_exact, write_all and io::copy. A user cancellation is final.
+pub(crate) fn cancelled_io() -> io::Error {
+    io::Error::other(cancelled_msg())
+}
 
 /// Hard minimum password length (characters) for new credentials. At the default PIM or above a
 /// short password is a warning the user may accept (3.0.0 §1, `password::check_new`). Below the
@@ -170,7 +174,10 @@ pub fn verify_container(part: &Path, built: &Header, c: &Cred, want: &Digests, w
     }
     stream_body(&mut f, &h, &mut io::sink()).map_err(|x| fail(&x))?;
     let mut cr = ChunkReader::new(f, &h);
-    archive::inspect(&mut cr, h.meta.real_len).map_err(|x| fail(&x))?;
+    let listing = archive::inspect(&mut cr, h.meta.real_len).map_err(|x| fail(&x))?;
+    archive::check_against_meta(&listing, &h.meta).map_err(|x| fail(&x))?;
+    archive::check_restore_names(&listing).map_err(|x| fail(&x))?;
+    drop(listing);
     progress_start(total);
     let (files, dirs) = archive::digests(&mut cr).map_err(|x| fail(&x))?;
     compare(want, want_dirs, &files, &dirs)
@@ -193,12 +200,6 @@ fn check_paths(srcs: &[PathBuf], dst: &Path, keyfiles: &[PathBuf]) -> R<()> {
     crate::keyfile::check_overlap(keyfiles, &all)
 }
 
-/// Collision key of top-level names: Unicode NFC, case-folded (Windows and most Linux desktops
-/// would otherwise show two items that look the same).
-fn name_key(n: &str) -> String {
-    n.nfc().collect::<String>().to_lowercase()
-}
-
 fn numbered(n: &str, is_dir: bool, i: u32) -> String {
     let p = Path::new(n);
     match (is_dir, p.file_stem(), p.extension()) {
@@ -211,6 +212,7 @@ fn numbered(n: &str, is_dir: bool, i: u32) -> String {
 /// selected items share a name. A drive root (no name) is only accepted alone.
 pub fn top_names(srcs: &[PathBuf]) -> R<Vec<String>> {
     let mut used = HashSet::new();
+    let mut restored = HashSet::new();
     let mut out = Vec::with_capacity(srcs.len());
     for s in srcs {
         let n = s.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -224,7 +226,14 @@ pub fn top_names(srcs: &[PathBuf]) -> R<Vec<String>> {
         let is_dir = fs::metadata(s).map(|m| m.is_dir()).unwrap_or(false);
         let mut cand = n.clone();
         let mut i = 2;
-        while !used.insert(name_key(&cand)) {
+        loop {
+            let raw = archive::dup_key(&cand);
+            let clean = archive::dup_key(&archive::sanitize_component(&cand));
+            if !used.contains(&raw) && !restored.contains(&clean) {
+                used.insert(raw);
+                restored.insert(clean);
+                break;
+            }
             cand = numbered(&n, is_dir, i);
             i += 1;
         }
@@ -294,6 +303,7 @@ pub fn do_encrypt_many(srcs: &[PathBuf], dst: &Path, c: &Cred, o: &Opts) -> R<St
     let (mut want, mut want_dirs) = (Digests::new(), BTreeSet::new());
     m.expected(&mut want, &mut want_dirs)?;
     verify_container(&part.path, &h, c, &want, &want_dirs, m.total)?;
+    check_cancel()?;
     rename_noreplace(&part.path, dst).map_err(|x| tf("eng.save_failed", &[&x]))?;
     part.keep();
 
@@ -365,6 +375,9 @@ pub fn free_name(dir: &Path, name: &str, is_dir: bool, i: u32) -> PathBuf {
 
 /// Moves `item` to `dir/name` without overwriting (adds "(decrypted N)" when taken).
 pub fn move_out(item: &Path, dir: &Path, name: &str, is_dir: bool) -> R<(PathBuf, bool)> {
+    if !archive::component_ok(name) {
+        return Err(tf("arc.unsafe_path", &[&archive::display_name(name)]));
+    }
     for i in 0..10_000 {
         let dest = free_name(dir, name, is_dir, i);
         if fs::symlink_metadata(&dest).is_ok() {
@@ -398,11 +411,16 @@ pub(crate) fn out_folder(items: &[(&str, bool)], archive: &str) -> Option<String
 /// private staging folder, then moves the result next to the .shd (never overwriting), in a folder
 /// named after the archive when it holds a folder or several items (`out_folder`).
 pub fn do_decrypt(src: &Path, outdir: &Path, c: &Cred, o: DecOpts) -> R<String> {
-    let fname = src.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let archive_name = safe_name(&archive::sanitize_component(fname.strip_suffix(".shd").unwrap_or(fname))).unwrap_or_else(|| "decrypted".to_string());
+    do_decrypt_with_path(src, outdir, c, o).map(|(_, message)| message)
+}
+
+/// Returns the published file or folder, including any collision suffix, and the user-facing message.
+pub fn do_decrypt_with_path(src: &Path, outdir: &Path, c: &Cred, o: DecOpts) -> R<(PathBuf, String)> {
+    let stem = if src.extension().is_some_and(|x| x.eq_ignore_ascii_case("shd")) { src.file_stem() } else { src.file_name() };
+    let archive_name = safe_name(&archive::sanitize_component(stem.and_then(|s| s.to_str()).unwrap_or(""))).unwrap_or_else(|| "decrypted".to_string());
     let _lock = lock_container(src, Mode::Shared)?; // before the key derivation
     set_stage(ST_DECRYPT);
-    let mut f = File::open(src).map_err(e)?;
+    let mut f = crate::container::open_regular(src)?;
     let h = read_header(&mut f, c)?;
     if h.meta.comp_method == COMP_LZMA2 && h.meta.comp_dict as u64 > sysinfo::avail_mem() / 2 {
         return Err(tf("eng.no_mem", &[&human(h.meta.comp_dict as u64)]));
@@ -429,7 +447,7 @@ pub fn do_decrypt(src: &Path, outdir: &Path, c: &Cred, o: DecOpts) -> R<String> 
             })
         }
     };
-    let mut items: Vec<PathBuf> = fs::read_dir(&stage.path).map_err(e)?.flatten().map(|d| d.path()).collect();
+    let mut items = stage.items()?;
     // B-7: the download mark goes on while everything is still in the private staging folder, so
     // nothing appears at the destination unmarked (security review 2026-11-08); the move below
     // is a rename on the same volume, which keeps it
@@ -449,6 +467,7 @@ pub fn do_decrypt(src: &Path, outdir: &Path, c: &Cred, o: DecOpts) -> R<String> 
         .map(|p| (p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())))
         .collect();
     let top_ref: Vec<(&str, bool)> = top.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+    check_cancel()?;
     let (dest, renamed) = match out_folder(&top_ref, &archive_name) {
         None => {
             let it = items.remove(0);
@@ -473,7 +492,7 @@ pub fn do_decrypt(src: &Path, outdir: &Path, c: &Cred, o: DecOpts) -> R<String> 
     if let Some(w) = warn {
         msg += &format!(" · {w}");
     }
-    Ok(msg)
+    Ok((dest, msg))
 }
 
 pub use crate::rekey::{do_change_password, do_full_rekey};

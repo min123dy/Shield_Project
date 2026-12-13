@@ -208,7 +208,7 @@ impl SecTemp {
 impl Write for SecTemp {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, crate::progress::cancelled_msg()));
+            return Err(crate::engine::cancelled_io());
         }
         if buf.is_empty() {
             return Ok(0);

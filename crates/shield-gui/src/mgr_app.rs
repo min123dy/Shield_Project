@@ -99,6 +99,9 @@ pub struct MgrApp {
     pub passes: crate::wipe::Passes,
     pub confirm: Option<Confirm>,
     pub job: Option<Job<Out>>,
+    /// A running mutation must finish safely even when the window has locked.
+    /// Never display the returned listing in that case.
+    locked_during_job: bool,
 }
 
 fn start_dir(s: StartFolder) -> Option<PathBuf> {
@@ -132,6 +135,7 @@ impl MgrApp {
             passes: crate::ui_prefs::passes_floor(set.ui.mgr_passes, set.shred_passes),
             confirm: None,
             job: None,
+            locked_during_job: false,
             sh: Shell::new(set),
         };
         a.sh.tracker.kind = crate::window::WinKind::Manager;
@@ -152,6 +156,10 @@ impl MgrApp {
 
     pub fn busy(&self) -> bool {
         self.job.is_some()
+    }
+
+    pub fn form_enabled(&self) -> bool {
+        !self.busy() && self.op.is_none() && self.confirm.is_none() && !self.sh.gate_pending()
     }
 
     // -------------------------------------------------------------- browsing
@@ -207,6 +215,8 @@ impl MgrApp {
     }
 
     pub fn go(&mut self, p: Option<PathBuf>) {
+        self.pending = None;
+        self.clear_credentials();
         self.cwd = p;
         self.sel.clear();
         self.refresh();
@@ -314,12 +324,14 @@ impl MgrApp {
 
     /// Wipes the listing and any typed secret (close button, lock, window close).
     pub fn close_container(&mut self) {
+        self.locked_during_job = self.busy();
         self.open = None;
         self.children.clear();
         self.csel.clear();
         self.inner.clear();
         self.confirm = None;
         self.op = None;
+        self.shred_added = false;
         self.clear_credentials();
         if self.tab == MTab::Info {
             self.tab = MTab::Files;
@@ -337,6 +349,11 @@ impl MgrApp {
         let Some(r) = job.poll() else { return };
         let secs = job.secs();
         self.job = None;
+        if std::mem::take(&mut self.locked_during_job) {
+            let ok = matches!(&r, Ok(out) if out.res.is_ok());
+            self.sh.msg(ok, t(if ok { "m.locked_finished" } else { "m.locked_failed" }));
+            return;
+        }
         match r {
             Ok(out) => {
                 let fresh = self.open.is_none() && out.opened.is_some();
@@ -404,10 +421,10 @@ impl MgrApp {
 
     /// Dropped files, auto-lock and "don't close while working".
     pub fn housekeeping(&mut self, ctx: &egui::Context) {
-        let has = !self.pw.is_empty() || self.open.is_some();
+        let has = !self.pw.is_empty() || !self.keyfiles.is_empty() || self.open.is_some() || self.busy();
         let ev = self.sh.frame(ctx, has);
         if let Some(r) = ev.lock {
-            if has && !self.busy() {
+            if has {
                 self.close_container();
                 self.sh.lock_message(r);
             }
@@ -416,13 +433,12 @@ impl MgrApp {
             self.close_container();
             self.sh.install_update(ctx);
         }
-        if !ev.dropped.is_empty() && !self.busy() {
+        if !ev.dropped.is_empty() && self.form_enabled() && ev.lock.is_none() {
             if self.open.is_some() {
                 self.request_add(ev.dropped);
             } else if let Some(p) = ev.dropped.into_iter().next() {
                 if is_shd(&p) {
-                    self.cwd = p.parent().map(Path::to_path_buf);
-                    self.refresh();
+                    self.go(p.parent().map(Path::to_path_buf));
                     self.pending = Some(p);
                 } else if p.is_dir() {
                     self.go(Some(p));
@@ -440,7 +456,6 @@ impl MgrApp {
                 self.close_container();
             }
         }
-        self.sh.clipboard_after_paste(ctx, &mut [&mut self.pw]);
         let ui = &mut self.sh.set.ui;
         if self.passes != crate::ui_prefs::passes_floor(ui.mgr_passes, self.sh.set.shred_passes) {
             ui.mgr_passes = Some(self.passes);

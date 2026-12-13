@@ -90,11 +90,15 @@ pub fn encrypt(cx: &mut Ctx) -> R {
     if let Some(m) = items.iter().find(|p| std::fs::symlink_metadata(p).is_err()) {
         return Err(tf("multi.missing", &[&m.display()]));
     }
-    let separate = cx.a.has("separate") && items.len() > 1;
+    let separate = cx.a.has("separate");
     let outs: Vec<PathBuf> = match (cx.a.val("output"), separate) {
         (Some(o), false) => vec![PathBuf::from(o)],
-        (Some(dir), true) => items.iter().map(|i| crate::outname::free_output(Path::new(dir), &i.file_name().unwrap_or_default().to_string_lossy())).collect::<Option<_>>().ok_or(t("eng.no_name"))?,
-        (None, true) => items.iter().map(|i| default_output(i, cx.set.naming)).collect::<Option<_>>().ok_or(t("eng.no_name"))?,
+        (dir, true) => {
+            if let Some(d) = dir.filter(|d| !Path::new(d).is_dir()) {
+                return Err(tf("cli.need_output_dir", &[&crate::archive::display_name(d)]));
+            }
+            crate::outname::separate_outputs(&items, dir.map(Path::new), cx.set.naming).ok_or(t("eng.no_name"))?
+        }
         (None, false) if items.len() == 1 => vec![default_output(&items[0], cx.set.naming).ok_or(t("eng.no_name"))?],
         (None, false) => vec![bundle_output(&items).ok_or(t("eng.no_name"))?],
     };
@@ -122,8 +126,19 @@ pub fn encrypt(cx: &mut Ctx) -> R {
                 cx.o.info(&m);
                 done.push(dst.display().to_string());
             }
-            Err(e) if crate::i18n::has_code(&e, engine::C_ADS) => return Err(format!("{e}\n{}", t("cli.ads_hint"))),
-            Err(e) => return Err(if done.is_empty() { e } else { format!("{e}\n{}", tf("multi.done", &[&done.len(), &items.len()])) }),
+            Err(e) => {
+                let mut lines = vec![];
+                if !done.is_empty() {
+                    lines.push(tf("multi.done", &[&done.len(), &items.len()]));
+                    lines.push(tf("cli.encrypted", &[&done.join(", ")]));
+                }
+                if crate::i18n::has_code(&e, engine::C_ADS) {
+                    lines.push(t("cli.ads_hint").into());
+                }
+                // The machine error code must remain at the end for exit_for().
+                lines.push(e);
+                return Err(lines.join("\n"));
+            }
         }
     }
     cx.o.result(&tf("cli.encrypted", &[&done.join(", ")]), json!({ "containers": done }));
@@ -134,8 +149,8 @@ pub fn decrypt(cx: &mut Ctx) -> R {
     let src = PathBuf::from(&cx.a.items[0]);
     let outdir = cx.a.val("output").map(PathBuf::from).unwrap_or_else(|| engine::parent_dir(&src));
     let s = cx.existing()?;
-    let m = run(cx, || engine::do_decrypt(&src, &outdir, &s.cred(), DecOpts { strict_motw: cx.set.strict_motw }))?;
-    cx.o.result(&m, json!({ "output": outdir.display().to_string() }));
+    let (path, m) = run(cx, || engine::do_decrypt_with_path(&src, &outdir, &s.cred(), DecOpts { strict_motw: cx.set.strict_motw }))?;
+    cx.o.result(&m, json!({ "output": outdir.display().to_string(), "path": path.display().to_string() }));
     Ok(())
 }
 
@@ -209,6 +224,7 @@ pub fn change_password(cx: &mut Ctx) -> R {
     let target = PathBuf::from(&cx.a.items[0]);
     let old = cx.existing()?;
     let new = cx.create(true)?;
+    crate::keyfile::check_overlap(&new.keyfiles, &[&target])?;
     let m = run(cx, || crate::rekey::do_change_password(&target, &old.cred(), &new.cred()))?;
     cx.o.result(&m, json!({ "container": target.display().to_string() }));
     Ok(())
@@ -220,6 +236,7 @@ pub fn rekey(cx: &mut Ctx) -> R {
     confirm_shred(cx, &[target.as_path()], Some(p))?;
     let old = cx.existing()?;
     let new = cx.create(true)?;
+    crate::keyfile::check_overlap(&new.keyfiles, &[&target])?;
     let m = run(cx, || crate::rekey::do_full_rekey(&target, &old.cred(), &new.cred(), p))?;
     cx.o.result(&m, json!({ "container": target.display().to_string() }));
     Ok(())

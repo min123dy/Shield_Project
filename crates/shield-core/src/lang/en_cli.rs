@@ -108,6 +108,7 @@ pub static T: crate::i18n::Table = &[
     ("cli.o_output_enc", "the container (with --separate: the folder for the containers)"),
     ("cli.o_output_dec", "folder to extract into"),
     ("cli.o_separate", "one container per item"),
+    ("cli.need_output_dir", "With --separate, choose an existing folder for --output. Check {}."),
     ("cli.o_shred", "overwrite and delete the originals afterwards (lists up to 20 of them and asks first; without a terminal only with --yes)"),
     ("cli.o_shred_add", "overwrite and delete the added originals afterwards (asks first)"),
     ("cli.o_passes", "overwrite passes (default from the settings)"),

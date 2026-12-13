@@ -139,7 +139,7 @@ pub fn frame(a: &mut EncApp, ctx: &egui::Context) {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Shield").strong().size(17.0));
             ui.separator();
-            ui.add_enabled_ui(!a.busy(), |ui| {
+            ui.add_enabled_ui(a.form_enabled(), |ui| {
                 tabs(
                     ui,
                     &mut a.tab,
@@ -173,7 +173,7 @@ pub fn frame(a: &mut EncApp, ctx: &egui::Context) {
         } else if let Some(job) = &mut a.wipe.run {
             progress_view(ui, job);
         } else {
-            action_bar(a, ui);
+            ui.add_enabled_ui(a.form_enabled(), |ui| action_bar(a, ui));
             if status_line(ui, a.sh.ok, &a.sh.status, t("v.drop_hint")) {
                 a.sh.msg(true, t("v.retry_hint"));
             }
@@ -184,7 +184,7 @@ pub fn frame(a: &mut EncApp, ctx: &egui::Context) {
         let m = leftover_banner(ui, &mut a.sh.leftovers);
         a.sh.apply_msg(m);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.add_enabled_ui(!a.busy(), |ui| match a.tab {
+            ui.add_enabled_ui(a.form_enabled(), |ui| match a.tab {
                 Tab::Encrypt => view_encrypt(a, ui),
                 Tab::Decrypt => view_decrypt(a, ui),
                 Tab::Rekey => view_rekey(a, ui),
@@ -237,10 +237,16 @@ fn view_encrypt(a: &mut EncApp, ui: &mut egui::Ui) {
     columns(
         ui,
         |ui| {
+            let count = a.items.len();
             section(ui, t("v.s_target"), |ui| picked = items_card(ui, &mut a.items, &mut a.sh.set.ui.bundle));
+            if a.items.len() != count || !picked.is_empty() {
+                a.shred_ack = false;
+            }
             section(ui, t("v.s_options"), |ui| {
                 ui.checkbox(&mut a.sh.set.ui.choose_dest, t("v.choose_dest"));
-                ui.checkbox(&mut a.sh.set.shred_default, t("v.shred"));
+                if ui.checkbox(&mut a.sh.set.shred_default, t("v.shred")).changed() {
+                    a.shred_ack = false;
+                }
                 if a.sh.set.shred_default {
                     ui.checkbox(&mut a.shred_ack, RichText::new(t("v.shred_ack")).color(pal().err));
                     passes_picker(ui, &mut a.passes);

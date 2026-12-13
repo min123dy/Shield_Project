@@ -266,6 +266,8 @@ impl UpdateFiles {
 #[derive(Debug)]
 pub struct Downloaded {
     dir: PathBuf,
+    manifest: crate::manifest2::Manifest,
+    state: PathBuf,
     pub files: UpdateFiles,
     /// "msi", "deb" or "AppImage".
     pub kind: &'static str,
@@ -374,10 +376,10 @@ fn same_release_key(manifest: &Verified, package: Verified) -> Result<Verified, 
 /// Downloads and verifies `r` with the embedded keys. Nothing is run; on any failure the files
 /// are deleted. All four files stay in the private download folder for the privileged helper.
 pub fn download(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> bool) -> Result<Downloaded, String> {
-    download_for(r, progress, cancel, Version::current(), crate::manifest2::seen_path().ok().as_deref())
+    download_for(r, progress, cancel, Version::current(), &crate::manifest2::seen_path()?)
 }
 
-fn download_for(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> bool, current: Version, state: Option<&Path>) -> Result<Downloaded, String> {
+fn download_for(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> bool, current: Version, state: &Path) -> Result<Downloaded, String> {
     let certs = crate::buildinfo::release_keys();
     if certs.is_empty() {
         return Err(msg("upd.no_key"));
@@ -407,12 +409,7 @@ fn download_for(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> b
         if m2.version != r.version {
             return Err(msgf("upd.version_mismatch", m2.version));
         }
-        // rollback state (manifest2 module docs): refuse what is older than seen, then remember
-        if let Some(sp) = state {
-            let seen = crate::manifest2::load_seen(sp);
-            seen.check(&m2, &ms.fingerprint)?;
-            let _ = crate::manifest2::save_seen(sp, &seen.merged(&m2));
-        }
+        crate::manifest2::remember_release(state, &m2, &ms.fingerprint)?;
         let pkg_sig = fetch_small(&ps.url, cancel)?;
         for (p, b) in [(&files.manifest, &manifest), (&files.manifest_sig, &manifest_sig), (&files.pkg_sig, &pkg_sig)] {
             let mut f = crate::sysinfo::create_private_file(p).map_err(|x| x.to_string())?;
@@ -430,7 +427,12 @@ fn download_for(r: &Release, progress: &dyn Fn(u64, u64), cancel: &dyn Fn() -> b
         drop(f);
         let sha256: [u8; 32] = h.finalize().into();
         let signer = verify_set_any(certs, r, &manifest, &manifest_sig, &path, &pkg_sig, sha256, crate::manifest2::now(), current)?;
-        Ok(Downloaded { dir: dir.clone(), files: files.clone(), kind, version: r.version, signer, sha256 })
+        if cancel() {
+            return Err(msg("upd.cancelled"));
+        }
+        // Another window may have learned of a newer release during the transfer.
+        crate::manifest2::remember_release(state, &m2, &ms.fingerprint)?;
+        Ok(Downloaded { dir: dir.clone(), manifest: m2, state: state.to_owned(), files: files.clone(), kind, version: r.version, signer, sha256 })
     })();
     if res.is_err() {
         let _ = std::fs::remove_dir_all(&dir);
@@ -462,6 +464,10 @@ impl Write for HashWriter<'_> {
 /// AppImage (no privileges): replaced in place, the copy re-checked against the manifest hash.
 /// The download folder is removed in every case (the helper works on its own copies).
 pub fn install(d: Downloaded) -> Result<Installed, String> {
+    // The user may have left the prompt open. Check freshness and revocations again,
+    // including for AppImage where no privileged helper runs.
+    crate::manifest2::check(&d.manifest, crate::manifest2::now(), Version::current(), &d.signer.fingerprint)?;
+    crate::manifest2::remember_release(&d.state, &d.manifest, &d.signer.fingerprint)?;
     crate::entropy::clear_pool();
     if d.kind == "AppImage" {
         let want = d.sha256;

@@ -164,6 +164,7 @@ pub static T: crate::i18n::Table = &[
     ("eng.wipe_failed", " · free-space overwrite failed: {}"),
     ("eng.move_failed", "Cannot move the extracted result: {}"),
     ("eng.no_name", "The original name is empty or unsafe."),
+    ("cont.no_extract_selection", "Select the entries to extract."),
     ("eng.no_mem", "Not enough memory to decompress ({} needed)."),
     ("eng.space_dec", "decryption"),
     ("eng.need_new", "A new password or a new key file is required."),

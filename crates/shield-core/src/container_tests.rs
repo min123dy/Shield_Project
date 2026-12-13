@@ -86,6 +86,10 @@ fn selective_extraction() {
     let out = dir.join("out");
     fs::create_dir_all(&out).unwrap();
     let sel: HashSet<String> = ["Docs/sub".to_string()].into();
+    let absent = HashSet::from(["Docs/sub2".to_string()]);
+    assert!(extract_selected(&o, c.duplicate(), &absent, "Docs", &out, DecOpts::default()).is_err());
+    assert!(extract_selected(&o, c.duplicate(), &sel, "Other", &out, DecOpts::default()).is_err());
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 0);
     extract_selected(&o, c.duplicate(), &sel, "Docs", &out, DecOpts::default()).unwrap();
     assert_eq!(fs::read(out.join("sub").join("b.txt")).unwrap().len(), 100_000);
     assert!(!out.join("a.txt").exists());
@@ -122,6 +126,9 @@ fn add_files_rebuilds_verifies_and_replaces() {
     let mut o = open(&p, c.duplicate()).unwrap();
     let extra = dir.join("new.txt");
     fs::write(&extra, b"added later").unwrap();
+    assert!(add_files(&mut o, c.duplicate(), &[], "Docs", &ao()).is_err());
+    assert!(add_files(&mut o, c.duplicate(), std::slice::from_ref(&extra), "../Docs", &ao()).is_err());
+    assert_eq!(fs::read(&p).unwrap(), before);
     add_files(&mut o, c.duplicate(), std::slice::from_ref(&extra), "Docs", &ao()).unwrap();
     assert!(names(&o).contains(&"Docs/new.txt".to_string()));
     assert_ne!(fs::read(&p).unwrap()[..64], before[..64], "new salts and slots after the rebuild");
@@ -355,6 +362,21 @@ fn names_that_collide_after_replacement_stop_the_extraction() {
         let err = archive::extract(&mut c, &dir, 100, &|n| Some(n.to_string())).unwrap_err();
         assert!(err.contains("<U+202"), "the message shows the hidden character: {err}");
         let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn newly_created_archives_must_be_restorable_in_full() {
+    for names in [
+        ["a\u{202e}b.txt", "a_b.txt"],
+        ["a_b.txt", "a\u{202e}b.txt"],
+        ["folder", "folder/file.txt"],
+        ["folder/file.txt", "FOLDER"],
+    ] {
+        let mut c = archive_of(&names);
+        let size = c.get_ref().len() as u64;
+        let listing = archive::inspect(&mut c, size).unwrap();
+        assert!(archive::check_restore_names(&listing).is_err(), "{names:?}");
     }
 }
 
