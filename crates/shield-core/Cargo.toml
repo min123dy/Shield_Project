@@ -15,7 +15,7 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = ["al
 poly1305 = { version = "0.8", default-features = false, features = ["zeroize"] }
 argon2 = { version = "0.5", features = ["zeroize"] }
 sha3 = { workspace = true }
-hkdf = "0.12"
+hkdf = "0.13"
 serpent = { version = "0.6", features = ["zeroize"] }
 ctr = { version = "0.10", features = ["zeroize"] }
 hmac = "0.12"
