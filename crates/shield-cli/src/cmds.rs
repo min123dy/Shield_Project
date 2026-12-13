@@ -85,12 +85,46 @@ fn run<T>(cx: &Ctx, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> 
     crate::progress::with_cleanup_warnings(crate::out::with_progress(&cx.o, f))
 }
 
+pub fn generate(cx: &Ctx) -> R {
+    use std::io::{IsTerminal, Write};
+    if cx.o.json || cx.o.quiet || !std::io::stdout().is_terminal() {
+        return Err(t("gen.tty").into());
+    }
+    if !cx.set.allow_reveal {
+        return Err(t("gen.off").into());
+    }
+    let sets = cx.a.val("sets").unwrap_or("ulds");
+    if sets.bytes().any(|b| !b"ulds".contains(&b)) {
+        return Err(t("gen.invalid").into());
+    }
+    let opts = crate::generator::Options {
+        length: cx.a.val("length").unwrap_or("24").parse().map_err(|_| t("gen.invalid"))?,
+        upper: sets.contains('u'),
+        lower: sets.contains('l'),
+        digits: sets.contains('d'),
+        symbols: sets.contains('s'),
+        distinct: !cx.a.has("similar"),
+    };
+    let password = opts.generate()?;
+    writeln!(std::io::stdout().lock(), "{}", password.as_str()).map_err(crate::progress::e)
+}
+
 pub fn encrypt(cx: &mut Ctx) -> R {
-    let items = paths(&cx.a.items);
+    let roots = paths(&cx.a.items);
+    let recursive = cx.a.has("recursive");
+    let split_bytes = cx.a.val("split").map(crate::volumes::parse_size).transpose()?;
+    if (recursive || split_bytes.is_some()) && (cx.a.has("shred") || cx.a.has("wipe-free")) {
+        return Err(t("batch.keep").into());
+    }
+    let items = if recursive {
+        run(cx, || crate::batch::collect(&roots, true, true))?
+    } else {
+        roots.clone()
+    };
     if let Some(m) = items.iter().find(|p| std::fs::symlink_metadata(p).is_err()) {
         return Err(tf("multi.missing", &[&m.display()]));
     }
-    let separate = cx.a.has("separate");
+    let separate = recursive || cx.a.has("separate");
     let outs: Vec<PathBuf> = match (cx.a.val("output"), separate) {
         (Some(o), false) => vec![PathBuf::from(o)],
         (dir, true) => {
@@ -105,6 +139,7 @@ pub fn encrypt(cx: &mut Ctx) -> R {
     let shred = cx.a.has("shred");
     let p = passes(cx)?;
     let mut o = Opts {
+        split_bytes,
         serpent: cx.a.has("serpent"),
         shred_src: shred,
         passes: p,
@@ -116,16 +151,30 @@ pub fn encrypt(cx: &mut Ctx) -> R {
     if shred {
         confirm_shred(cx, &items.iter().map(PathBuf::as_path).collect::<Vec<_>>(), Some(p))?;
     }
+    if let Some(size) = split_bytes {
+        for dst in &outs {
+            crate::volumes::validate(dst, size)?;
+        }
+    }
     let s = cx.create(false)?;
+    if recursive {
+        crate::keyfile::check_overlap(&s.keyfiles, &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>())?;
+    }
     o.keyfiles = s.keyfiles.clone();
     let mut done = vec![];
     let jobs: Vec<(Vec<PathBuf>, PathBuf)> = if separate { items.iter().cloned().map(|i| vec![i]).zip(outs).collect() } else { vec![(items.clone(), outs[0].clone())] };
     for (src, dst) in jobs {
-        let r = run(cx, || if src.len() == 1 { engine::do_encrypt(&src[0], &dst, &s.cred(), &o) } else { engine::do_encrypt_many(&src, &dst, &s.cred(), &o) });
+        let r = run(cx, || {
+            if recursive {
+                crate::batch::check_file(&src[0])?;
+            }
+            engine::do_encrypt_many(&src, &dst, &s.cred(), &o)
+        });
         match r {
             Ok(m) => {
                 cx.o.info(&m);
-                done.push(dst.display().to_string());
+                let output = if split_bytes.is_some() { crate::volumes::first(&dst) } else { dst };
+                done.push(output.display().to_string());
             }
             Err(e) => {
                 let mut lines = vec![];
@@ -147,11 +196,41 @@ pub fn encrypt(cx: &mut Ctx) -> R {
 }
 
 pub fn decrypt(cx: &mut Ctx) -> R {
-    let src = PathBuf::from(&cx.a.items[0]);
-    let outdir = cx.a.val("output").map(PathBuf::from).unwrap_or_else(|| engine::parent_dir(&src));
+    let check = cx.a.has("check");
+    let dir = cx.a.val("output").map(PathBuf::from);
+    if check && dir.is_some() {
+        return Err(t("cli.o_check_only").into());
+    }
+    if let Some(p) = dir.as_ref().filter(|p| !p.is_dir()) {
+        return Err(tf("cli.need_output_dir", &[&p.display()]));
+    }
+    let inputs = run(cx, || crate::batch::collect(&paths(&cx.a.items), cx.a.has("recursive"), false))?;
     let s = cx.existing()?;
-    let (path, m) = run(cx, || engine::do_decrypt_with_path(&src, &outdir, &s.cred(), DecOpts { strict_motw: cx.set.strict_motw }))?;
-    cx.o.result(&m, json!({ "output": outdir.display().to_string(), "path": path.display().to_string() }));
+    let mut completed = Vec::new();
+    for src in &inputs {
+        let outdir = dir.clone().unwrap_or_else(|| engine::parent_dir(src));
+        let r = run(cx, || {
+            if check {
+                crate::volumes::verify(src, &s.cred()).map(|m| (src.clone(), m))
+            } else {
+                engine::do_decrypt_with_path(src, &outdir, &s.cred(), DecOpts { strict_motw: cx.set.strict_motw })
+            }
+        });
+        let (path, msg) = r.map_err(|err| {
+            if inputs.len() == 1 { err } else {
+                format!("{} · {}\n{}: {err}", tf("multi.done", &[&completed.len(), &inputs.len()]), t("batch.saved"), crate::archive::display_name(&src.display().to_string()))
+            }
+        })?;
+        if inputs.len() == 1 {
+            let data = if check { json!({ "verified": [path] }) } else { json!({ "output": outdir.display().to_string(), "path": path.display().to_string() }) };
+            cx.o.result(&msg, data);
+            return Ok(());
+        }
+        cx.o.info(&msg);
+        completed.push(path.display().to_string());
+    }
+    let data = if check { json!({ "verified": completed }) } else { json!({ "paths": completed }) };
+    cx.o.result(&tf("multi.done", &[&completed.len(), &inputs.len()]), data);
     Ok(())
 }
 

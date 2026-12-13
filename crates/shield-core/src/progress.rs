@@ -9,6 +9,14 @@ pub fn e<E: ToString>(x: E) -> String {
 }
 
 pub static CANCEL: AtomicBool = AtomicBool::new(false);
+pub static BATCH_INDEX: AtomicU64 = AtomicU64::new(0);
+pub static BATCH_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_batch(index: usize, total: usize) {
+    BATCH_INDEX.store(index as u64, Ordering::Relaxed);
+    BATCH_TOTAL.store(total as u64, Ordering::Relaxed);
+}
+
 pub static STAGE: AtomicU8 = AtomicU8::new(0);
 pub static PROG_DONE: AtomicU64 = AtomicU64::new(0);
 pub static PROG_TOTAL: AtomicU64 = AtomicU64::new(0);

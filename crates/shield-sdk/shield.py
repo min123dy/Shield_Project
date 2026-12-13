@@ -74,6 +74,11 @@ class Shield:
             self._serpent = _bind(lib, "shield_encrypt_serpent_utf8", C.c_int32, C.c_char_p, C.c_char_p, cred)
         except AttributeError:
             self._serpent = None  # ABI 1 on Shield 3.2.0
+        try:
+            self._parts = _bind(lib, "shield_encrypt_parts_utf8", C.c_int32, C.c_char_p, C.c_char_p,
+                                cred, C.c_uint64, C.c_uint32)
+        except AttributeError:
+            self._parts = None
         self._decrypt = _bind(lib, "shield_decrypt_utf8", C.c_int32, C.c_char_p, C.c_char_p, cred)
         self._verify = _bind(lib, "shield_verify_utf8", C.c_int32, C.c_char_p, cred)
 
@@ -82,7 +87,7 @@ class Shield:
         """Diagnostic from the latest operation on this instance and thread."""
         return getattr(self._state, "message", "")
 
-    def _call(self, func, paths, password, pim, key_file):
+    def _call(self, func, paths, password, pim, key_file, extra=()):
         self._state.message = ""
         try:
             if isinstance(pim, bool) or not isinstance(pim, int) or not 0 <= pim <= 64:
@@ -99,7 +104,7 @@ class Shield:
                     raise ShieldError(1, "Use up to 256 UTF-8 bytes without NUL or line breaks.")
                 buf = (C.c_uint8 * len(data)).from_buffer(data) if data else None
                 credentials = _Credentials(buf, len(data), pim, key)
-                code = func(*inputs, C.byref(credentials))
+                code = func(*inputs, C.byref(credentials), *extra)
             finally:
                 data[:] = b"\0" * len(data)
             self._state.message = self._message().decode("utf-8")
@@ -118,14 +123,26 @@ class Shield:
             self._state.message = "Paths and password must be valid UTF-8."
             raise ShieldError(1, self.last_message) from None
 
-    def encrypt(self, source, new_file, password, *, pim=12, key_file=None, serpent=False) -> Path:
-        """Create v2 by default. Set serpent=True for v3 on Shield 3.3.0 or later."""
+    def encrypt(self, source, new_file, password, *, pim=12, key_file=None, serpent=False, split_bytes=None) -> Path:
+        """Create v2 by default or v3 with serpent=True (3.3+).
+
+        With split_bytes (3.4+), use a new .shd base name and a positive
+        multiple of 1024. The returned path then points to the first part.
+        """
         if not isinstance(serpent, bool):
             self._state.message = "serpent must be a boolean."
             raise ShieldError(1, self.last_message)
         if serpent and self._serpent is None:
             self._state.message = "Serpent requires Shield 3.3.0 or later."
             raise ShieldError(6, self.last_message)
+        if split_bytes is not None:
+            if self._parts is None:
+                self._state.message = "Split files require Shield 3.4.0 or later."
+                raise ShieldError(6, self.last_message)
+            if type(split_bytes) is not int or not 1024 <= split_bytes < 2**64 or split_bytes % 1024:
+                self._state.message = "split_bytes must be a positive multiple of 1024 within uint64."
+                raise ShieldError(1, self.last_message)
+            return self._call(self._parts, (source, new_file), password, pim, key_file, (split_bytes, int(serpent)))
         return self._call(self._serpent if serpent else self._encrypt, (source, new_file), password, pim, key_file)
 
     def decrypt(self, container, directory, password, *, pim=12, key_file=None) -> Path:
@@ -161,5 +178,16 @@ if __name__ == "__main__":
                 if source.read_bytes() != payload or result.read_bytes() != payload or result.parent != destination:
                     raise RuntimeError("Shield round trip failed.")
                 print("Shield {} v{} round trip OK".format(sdk.version, 3 if use_serpent else 2))
+            sample = root / "split.zip"
+            sample.write_bytes(secrets.token_bytes(32 * 1024))
+            first = sdk.encrypt(sample, root / "parts.shd", password, split_bytes=4096)
+            middle = root / "parts.shd.000003"
+            if first != root / "parts.shd.000001" or not middle.is_file():
+                raise RuntimeError("Missing Shield parts.")
+            sdk.verify(middle, password)
+            result = sdk.decrypt(middle, destination, password)
+            if result.read_bytes() != sample.read_bytes() or result.parent != destination:
+                raise RuntimeError("Split round trip failed.")
+            print("Shield {} split round trip OK".format(sdk.version))
     finally:
         password[:] = b"\0" * len(password)

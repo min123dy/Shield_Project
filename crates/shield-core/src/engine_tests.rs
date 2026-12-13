@@ -17,6 +17,7 @@ pub fn tmpdir() -> PathBuf {
 
 pub fn opts() -> Opts {
     Opts {
+        split_bytes: None,
         serpent: false,
         shred_src: false,
         passes: crate::wipe::Passes::Three,

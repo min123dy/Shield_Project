@@ -248,6 +248,8 @@ impl MgrApp {
     pub fn activate(&mut self, p: PathBuf, is_dir: bool) {
         if is_dir {
             self.go(Some(p));
+        } else if crate::volumes::part_info(&p).is_some() {
+            self.launch_enc("--decrypt", &p);
         } else if is_shd(&p) {
             self.pending = Some(p);
             self.tab = MTab::Files;
@@ -437,7 +439,9 @@ impl MgrApp {
             if self.open.is_some() {
                 self.request_add(ev.dropped);
             } else if let Some(p) = ev.dropped.into_iter().next() {
-                if is_shd(&p) {
+                if crate::volumes::part_info(&p).is_some() {
+                    self.launch_enc("--decrypt", &p);
+                } else if is_shd(&p) {
                     self.go(p.parent().map(Path::to_path_buf));
                     self.pending = Some(p);
                 } else if p.is_dir() {

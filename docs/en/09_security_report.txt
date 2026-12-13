@@ -1,3 +1,25 @@
+SHIELD 3.4.0 security review · 2026-12-13
+==========================================
+Internal checks of the changes and dependency lockfile. No independent audit or guarantee of security.
+
+- Password generation uses entropy::fill_random and rejection sampling. Incomplete ranges are discarded
+  to avoid modulo bias. A candidate must cover every requested class. Random source failures and invalid
+  lengths return errors. Display can leave copies in terminal history, screen captures or rendering memory.
+- Part numbers appear only in names. The authenticated total size and the first file length determine
+  the piece count. Each write is read back. Decryption retains the body and padding checks. Tests cover
+  missing parts, wrong sizes and authentication errors. Publishing the entire set is not atomic.
+- Recursive selection runs before output and filters existing containers and links during encryption.
+  Split and recursive encryption refuse source removal and free-space wiping. Files in a syncing folder
+  may still change while a job runs.
+- No new public identifier or sidecar is added. Names, counts, sizes and system records may provide
+  evidence of use. Shield gives no guarantee of plausible deniability or indistinguishability from randomness.
+- RustSec 9af89d8, 589 locked entries. No new external dependencies or policy exceptions.
+  Before exceptions the four advisories are RUSTSEC-2023-0071 (rsa), RUSTSEC-2026-0387 (crypto-bigint),
+  RUSTSEC-2026-0620 (curve25519-dalek) and RUSTSEC-2026-0257 (webbrowser). Five unmaintained warnings
+  remain. See .cargo/audit.toml and deny.toml for the existing rationale and review dates.
+  With these exceptions cargo audit --deny warnings and cargo deny checks for advisories, bans, licenses
+  and sources passed. The affected dependencies remain in the lockfile. See 12_file_operations.md.
+
 SHIELD 3.3.0 security review · 2026-12-13
 =========================================
 Windows x64 · Linux x86_64

@@ -14,7 +14,8 @@ use unicode_width::UnicodeWidthStr;
 /// (command, synopsis key or "", summary key). Every command of `args::COMMANDS` is here (test).
 pub const CMDS: &[(&str, &str, &str)] = &[
     ("encrypt", "cli.s_encrypt", "cli.h_encrypt"),
-    ("decrypt", "cli.s_container", "cli.h_decrypt"),
+    ("decrypt", "cli.s_dec_many", "cli.h_decrypt"),
+    ("generate", "", "cli.h_makepw"),
     ("list", "cli.s_container", "cli.h_list"),
     ("add", "cli.s_add", "cli.h_add"),
     ("remove", "cli.s_remove", "cli.h_remove"),
@@ -54,6 +55,13 @@ pub const OPTS: &[(&str, &str, &str, &str)] = &[
     ("", "wipe-free", "", "cli.o_wipe_free"),
     ("", "strength", "cli.v_strength", "cli.o_strength"),
     ("encrypt", "serpent", "", "cli.o_serpent"),
+    ("encrypt", "split", "cli.v_split", "cli.o_split"),
+    ("encrypt", "recursive", "", "cli.o_enc_tree"),
+    ("decrypt", "recursive", "", "cli.o_dec_tree"),
+    ("decrypt", "check", "", "cli.o_check_only"),
+    ("generate", "length", "cli.v_length", "cli.o_length"),
+    ("generate", "sets", "cli.v_sets", "cli.o_sets"),
+    ("generate", "similar", "", "cli.o_similar"),
     ("", "include-streams", "", "cli.o_include_streams"),
     ("", "into", "cli.v_folder", "cli.o_into"),
     ("", "overwrite", "", "cli.o_overwrite"),

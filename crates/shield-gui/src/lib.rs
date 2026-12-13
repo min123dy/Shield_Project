@@ -6,7 +6,7 @@
 
 // The engine lives in shield-core; re-exported so `crate::engine::...` paths keep working.
 pub use shield_core::{
-    ads, archive, buildinfo, compress, container, crypto, engine, entropy, format, harden, help, i18n, job, keyfile, lang, lock, manifest, outname, password, progress, sectemp, secure_delete,
+    ads, archive, batch, generator, volumes, buildinfo, compress, container, crypto, engine, entropy, format, harden, help, i18n, job, keyfile, lang, lock, manifest, outname, password, progress, sectemp, secure_delete,
     settings, settings_auth, sigverify, spool, staging, sysinfo, ui_fmt, ui_prefs, update, wipe,
 };
 
@@ -89,10 +89,12 @@ pub fn parse_args(args: &[String]) -> Start {
         None => Start::Default,
         Some("--encrypt") | Some("--encrypt-multi") => Start::Encrypt { items: paths, dropped: 0 },
         Some("--decrypt") => Start::Decrypt(first),
+        Some("--open" | "--manager" | "--explorer") if first.as_deref().and_then(volumes::part_info).is_some() => Start::Decrypt(first),
         Some("--open") if first.is_some() => Start::Open(first.unwrap_or_default()),
         Some("--manager") | Some("--open") | Some("--explorer") => Start::Explorer(first),
         Some("--settings") => Start::Settings,
         Some("--wipe") => Start::Wipe { items: paths, dropped: 0 },
+        Some(p) if !p.starts_with("--") && args.len() == 1 && volumes::part_info(std::path::Path::new(p)).is_some() => Start::Decrypt(Some(p.into())),
         // a .shd given without a flag (e.g. "open with") goes to the file manager
         Some(p) if !p.starts_with("--") && args.len() == 1 && std::path::Path::new(p).extension().is_some_and(|x| x.eq_ignore_ascii_case("shd")) => Start::Explorer(Some(PathBuf::from(p))),
         Some(p) if !p.starts_with("--") => Start::Encrypt { items: args.iter().map(PathBuf::from).collect(), dropped: 0 },

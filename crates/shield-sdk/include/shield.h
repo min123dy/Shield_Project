@@ -35,6 +35,10 @@ int32_t shield_encrypt_utf8(const char *source, const char *new_file, const shie
 /* Optional ABI 1 extension since 3.3.0. Writes v3 instead of v2.
    Both formats use the same decrypt and verify functions. */
 int32_t shield_encrypt_serpent_utf8(const char *source, const char *new_file, const shield_credentials *cred);
+/* Since 3.4.0. Pass a .shd base path, positive whole KiB in bytes and 0 or 1.
+   shield_last_output returns the first part. Decrypt/verify accept any part. */
+int32_t shield_encrypt_parts_utf8(const char *source, const char *base, const shield_credentials *cred,
+                                  uint64_t part_bytes, uint32_t serpent);
 int32_t shield_decrypt_utf8(const char *container, const char *directory, const shield_credentials *cred);
 int32_t shield_verify_utf8(const char *container, const shield_credentials *cred);
 /* Read-only UTF-8 strings. Copy on the calling thread before the next operation

@@ -3,19 +3,20 @@
 use crate::crypto::Cred;
 use crate::enc_app::{bundle_output, default_output, EncApp};
 use crate::engine::*;
-use crate::i18n::{t, tf};
+use crate::i18n::t;
 use crate::keyfile::keyfile_opt;
 use crate::progress::*;
 use crate::wipe;
 use std::path::PathBuf;
 
 impl EncApp {
-    fn enc_opts(&self) -> Opts {
+    fn enc_opts(&self, split_bytes: Option<u64>) -> Opts {
         Opts {
+            split_bytes,
             serpent: self.serpent,
-            shred_src: self.sh.set.shred_default,
+            shred_src: self.shred_enabled(),
             passes: self.passes,
-            wipe_free_after: self.sh.set.ui.wipe_free_after,
+            wipe_free_after: self.shred_enabled() && self.sh.set.ui.wipe_free_after,
             strength: self.sh.set.strength,
             keyfiles: self.keyfiles.clone(),
             streams: if self.sh.set.ui.include_streams { StreamPolicy::Include } else { StreamPolicy::Ask },
@@ -52,13 +53,32 @@ impl EncApp {
         if self.busy() || !self.encrypt_problems().is_empty() {
             return;
         }
-        let Some(jobs) = self.outputs() else { return };
+        let split = match self.split_size() {
+            Ok(v) => v,
+            Err(e) => return self.sh.msg(false, e),
+        };
+        let recursive = self.recursive;
+        let mut jobs = if recursive {
+            Vec::new()
+        } else {
+            let Some(jobs) = self.outputs() else { return };
+            jobs
+        };
+        let directory = if recursive && self.sh.set.ui.choose_dest {
+            let Some(p) = rfd::FileDialog::new().set_title(t("dlg.out_folder")).pick_folder() else { return };
+            Some(p)
+        } else {
+            None
+        };
+        let roots = self.items.clone();
+        let naming = self.sh.set.naming;
         let pw = match self.pw.take() {
             Ok(p) => p,
             Err(x) => return self.sh.msg(false, x),
         };
         self.pw2.clear();
-        let opts = self.enc_opts();
+        self.generator.reset();
+        let opts = self.enc_opts(split);
         let kfs = self.keyfiles.clone();
         let pim = self.pim_of(self.custom_pim, self.pim);
         let mut stages = vec![ST_SCAN];
@@ -77,17 +97,28 @@ impl EncApp {
         self.shred_ack = false;
         self.spawn(t("job.encrypt"), stages, move || {
             let c = Cred { pw, kf: keyfile_opt(&kfs)?, pim };
+            if recursive {
+                crate::keyfile::check_overlap(&kfs, &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>())?;
+                let files = crate::batch::collect(&roots, true, true)?;
+                let dst = crate::outname::separate_outputs(&files, directory.as_deref(), naming).ok_or(t("eng.no_name"))?;
+                jobs = files.into_iter().map(|p| vec![p]).zip(dst).collect();
+            }
             if jobs.len() == 1 {
+                if recursive {
+                    crate::batch::check_file(&jobs[0].0[0])?;
+                }
                 return do_encrypt_many(&jobs[0].0, &jobs[0].1, &c, &opts);
             }
             // one container per item: go on after a failure, report every item
             let (mut ok, mut fails) = (0usize, Vec::new());
-            for (srcs, dst) in &jobs {
+            for (index, (srcs, dst)) in jobs.iter().enumerate() {
+                set_batch(index + 1, jobs.len());
                 if cancelled() {
                     fails.push(cancelled_msg());
                     break;
                 }
-                match do_encrypt_many(srcs, dst, &c, &opts) {
+                let ready = if recursive { crate::batch::check_file(&srcs[0]) } else { Ok(()) };
+                match ready.and_then(|()| do_encrypt_many(srcs, dst, &c, &opts)) {
                     Ok(_) => ok += 1,
                     Err(e) => {
                         let stop = is_cancel(&e);
@@ -98,8 +129,7 @@ impl EncApp {
                     }
                 }
             }
-            let head = tf("multi.done", &[&ok, &jobs.len()]);
-            if fails.is_empty() { Ok(head) } else { Err(format!("{head}\n{}", fails.join("\n"))) }
+            crate::batch::finish(jobs.len(), ok, fails)
         });
     }
 
@@ -107,9 +137,15 @@ impl EncApp {
         if self.busy() || !self.decrypt_problems().is_empty() {
             return;
         }
-        let Some(src) = self.selected.clone() else { return };
-        let outdir = if self.sh.set.ui.choose_dest { rfd::FileDialog::new().set_title(t("dlg.out_folder")).pick_folder() } else { Some(parent_dir(&src)) };
-        let Some(outdir) = outdir else { return };
+        let roots: Vec<_> = self.selected.iter().chain(&self.more).cloned().collect();
+        let recursive = self.dec_tree;
+        let check = self.check_only;
+        let outdir = if self.sh.set.ui.choose_dest && !check {
+            let Some(p) = rfd::FileDialog::new().set_title(t("dlg.out_folder")).pick_folder() else { return };
+            Some(p)
+        } else {
+            None
+        };
         let pw = match self.pw.take() {
             Ok(p) => p,
             Err(x) => return self.sh.msg(false, x),
@@ -117,9 +153,34 @@ impl EncApp {
         let kfs = self.keyfiles.clone();
         let pim = self.pim_of(self.custom_pim, self.pim);
         let d = DecOpts { strict_motw: self.sh.set.strict_motw };
-        self.spawn(t("job.decrypt"), vec![ST_DECRYPT, ST_EXTRACT], move || {
+        let stages = if check { vec![ST_SCAN, ST_CHECK] } else { vec![ST_SCAN, ST_DECRYPT, ST_EXTRACT] };
+        self.spawn(if check { t("batch.check_btn") } else { t("job.decrypt") }, stages, move || {
             let c = Cred { pw, kf: keyfile_opt(&kfs)?, pim };
-            do_decrypt(&src, &outdir, &c, d)
+            let files = crate::batch::collect(&roots, recursive, false)?;
+            let mut failures = Vec::new();
+            let mut completed = 0;
+            for (index, p) in files.iter().enumerate() {
+                set_batch(index + 1, files.len());
+                check_cancel()?;
+                let result = if check {
+                    crate::volumes::verify(p, &c)
+                } else {
+                    let dir = outdir.clone().unwrap_or_else(|| parent_dir(p));
+                    do_decrypt(p, &dir, &c, d)
+                };
+                if files.len() == 1 {
+                    return result;
+                }
+                match result {
+                    Ok(_) => completed += 1,
+                    Err(e) => {
+                        failures.push(format!("{}: {e}", crate::archive::display_name(&p.display().to_string())));
+                        // Avoid repeated costly KDF attempts on a wrong password.
+                        break;
+                    }
+                }
+            }
+            crate::batch::finish(files.len(), completed, failures)
         });
     }
 
@@ -132,6 +193,7 @@ impl EncApp {
             (Ok(a), Ok(b)) => (a, b),
             (Err(x), _) | (_, Err(x)) => return self.sh.msg(false, x),
         };
+        self.replacement.reset();
         self.new_pw2.clear();
         let (okf, nkf) = (self.keyfiles.clone(), self.new_keyfiles.clone());
         let (opim, npim) = (self.pim_of(self.custom_pim, self.pim), self.pim_of(self.new_custom_pim, self.new_pim));

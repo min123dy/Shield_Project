@@ -114,6 +114,9 @@ pub fn secret_field(ui: &mut egui::Ui, id: &str, buf: &mut SecretBuf, placeholde
         }
     });
     ui.data_mut(|d| d.insert_temp(reveal_id, reveal));
+    if reveal && buf.char_count() > 16 {
+        ui.add(egui::Label::new(RichText::new(buf.as_str()).monospace()).wrap(true).selectable(false));
+    }
     if buf.overflow {
         ui.label(RichText::new(tf("ui.pw_too_long", &[&crate::harden::SECRET_CAP])).small().color(pal().err));
     }
@@ -313,6 +316,11 @@ pub fn progress_view<T>(ui: &mut egui::Ui, job: &mut Job<T>) {
     let cur = job.stages.iter().position(|&s| s == st);
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(job.title).strong());
+        let total = BATCH_TOTAL.load(Ordering::Relaxed);
+        if total > 1 {
+            let index = BATCH_INDEX.load(Ordering::Relaxed);
+            ui.label(RichText::new(format!("{index} / {total}")).color(pal().accent).strong());
+        }
         for (i, &s) in job.stages.iter().enumerate() {
             let label = format!("{} {}", i + 1, stage_short(s));
             let r = match cur {
@@ -448,4 +456,82 @@ pub fn leftover_banner(ui: &mut egui::Ui, l: &mut Leftovers) -> Option<(bool, St
         });
     });
     out
+}
+
+/// Only controls and acknowledgements live here. Generated passwords go
+/// directly to the existing locked fields and are never put on the clipboard.
+#[derive(Default)]
+pub struct Generator {
+    pub options: crate::generator::Options,
+    generated: bool,
+    saved: bool,
+    error: Option<String>,
+}
+
+impl Generator {
+    pub fn reset(&mut self) {
+        self.generated = false;
+        self.saved = false;
+        self.error = None;
+    }
+
+    pub fn needs_save(&self) -> bool {
+        self.generated && !self.saved
+    }
+
+    pub fn fill(&mut self, pw: &mut SecretBuf, confirm: &mut SecretBuf) -> R<()> {
+        let secret = self.options.generate()?;
+        pw.clear();
+        confirm.clear();
+        pw.push_str(secret.as_str());
+        confirm.push_str(secret.as_str());
+        self.generated = true;
+        self.saved = false;
+        self.error = None;
+        Ok(())
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, id: &str, pw: &mut SecretBuf, confirm: &mut SecretBuf, allow: bool) {
+        if pw.is_empty() && self.generated {
+            self.reset();
+        }
+        egui::CollapsingHeader::new(t("gen.title")).id_source(("gen", id)).show(ui, |ui| {
+            if !allow {
+                hint(ui, t("gen.off"));
+                return;
+            }
+            let o = &mut self.options;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t("gen.length"));
+                ui.add(egui::DragValue::new(&mut o.length).clamp_range(8..=crate::harden::SECRET_CAP));
+                for n in [16, 24, 32, 64] {
+                    ui.selectable_value(&mut o.length, n, n.to_string());
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut o.upper, t("gen.upper"));
+                ui.checkbox(&mut o.lower, t("gen.lower"));
+                ui.checkbox(&mut o.digits, t("gen.digits"));
+                ui.checkbox(&mut o.symbols, t("gen.symbols"));
+            });
+            ui.checkbox(&mut o.distinct, t("gen.distinct"));
+            if ui.button(t("gen.make")).clicked() {
+                match self.fill(pw, confirm) {
+                    Ok(()) => ui.data_mut(|d| {
+                        for field in [id, &format!("{id}2")] {
+                            d.insert_temp(egui::Id::new(field).with("reveal"), false);
+                        }
+                    }),
+                    Err(e) => self.error = Some(e),
+                }
+            }
+            if let Some(e) = &self.error {
+                warn(ui, e);
+            }
+        });
+        if self.generated {
+            hint(ui, t("gen.hint"));
+            ui.checkbox(&mut self.saved, t("gen.saved"));
+        }
+    }
 }

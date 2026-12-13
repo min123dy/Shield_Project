@@ -6,7 +6,11 @@ Shield X.Y.Z - 파일 암호화 (XChaCha20-Poly1305, Argon2id)
 명령
   encrypt <항목...>         새 컨테이너를 만듭니다. 여러 항목은 컨테이너 하나로
                             묶고, --separate이면 항목마다 하나씩 만듭니다.
-  decrypt <파일.shd>        컨테이너를 같은 폴더나 -o로 지정한 폴더에 풉니다.
+  decrypt <파일 또는 폴더>...
+                            컨테이너 하나 또는 여러 개를 같은 폴더나 -o로 지정한
+                            폴더에 풉니다. 분할 파일은 조각 하나만 고르세요.
+  generate                  안전한 난수 비밀번호 하나를 터미널에 표시합니다.
+                            따로 저장하지 않습니다.
   list <파일.shd>           컨테이너의 내용을 보여 줍니다.
   add <파일.shd> <항목...>  컨테이너에 파일이나 폴더를 추가합니다.
   remove <파일.shd> <항목...>
@@ -76,6 +80,10 @@ Shield X.Y.Z - 파일 암호화 (XChaCha20-Poly1305, Argon2id)
                             압축
   --serpent                 본문에 Serpent-256-CTR 추가 (더 느림, Shield 3.3.0
                             이상 필요)
+  --split 크기              출력을 지정한 크기로 분할. 예: 100MiB
+                            (KiB/MiB/GiB/TiB)
+  -r, --recursive           하위 폴더까지 개별 암호화. 기존 .shd와 링크는
+                            제외하고 원본 유지
   --include-streams         대체 데이터 스트림도 덮어쓰기 (Windows)
   --allow-weak              경고가 있는 새 비밀번호(너무 짧음, 흔함, 키
                             파일만)도 사용. --yes로는 되지 않음
@@ -98,12 +106,15 @@ Shield X.Y.Z - 파일 암호화 (XChaCha20-Poly1305, Argon2id)
 
 ===== decrypt
 사용법
-  shield decrypt [옵션] <파일.shd>
+  shield decrypt [옵션] <파일 또는 폴더>...
 
-  컨테이너를 같은 폴더나 -o로 지정한 폴더에 풉니다.
+  컨테이너 하나 또는 여러 개를 같은 폴더나 -o로 지정한 폴더에 풉니다. 분할
+  파일은 조각 하나만 고르세요.
 
 옵션
   -o, --output <폴더>       풀어 둘 폴더
+  -r, --recursive           하위 폴더까지 .shd와 분할 파일을 찾아 복호화
+  --check                   파일 출력 없이 모든 청크 검사 (-o와 함께 사용 불가)
 
 자격 증명
   -k, --keyfile <경로>      키 파일 (여러 개면 반복)
@@ -113,6 +124,24 @@ Shield X.Y.Z - 파일 암호화 (XChaCha20-Poly1305, Argon2id)
                             --allow-arg-secrets를 함께 줄 때만, 다른 프로그램에
                             보입니다
   --allow-arg-secrets       이번 실행에서 --password / --new-password 허용
+
+공통 옵션
+  -q, --quiet               오류만 출력
+  --json                    결과를 JSON으로 (비밀 정보는 절대 없음)
+  -y, --yes                 질문에 예로 답함 (경고는 그대로 출력). 약한
+                            비밀번호(--allow-weak)와 wipe에는 적용되지 않음
+  --lang ko|en              출력 언어
+
+===== generate
+사용법
+  shield generate [옵션]
+
+  안전한 난수 비밀번호 하나를 터미널에 표시합니다. 따로 저장하지 않습니다.
+
+옵션
+  --length 8-256            문자 수 (기본 24)
+  --sets ulds               u 대문자, l 소문자, d 숫자, s 기호 (기본 ulds)
+  --similar                 비슷한 문자도 포함
 
 공통 옵션
   -q, --quiet               오류만 출력

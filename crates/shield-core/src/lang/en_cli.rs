@@ -70,7 +70,7 @@ pub static T: crate::i18n::Table = &[
     ("cli.s_gui", "[encrypt [items...] | decrypt [file.shd] | explorer [file.shd] | settings | open <file.shd> | wipe [items...]]"),
     ("cli.s_wipe", "<items...>"),
     ("cli.h_encrypt", "Creates a new container. Several items go into one container, or into one container each with --separate."),
-    ("cli.h_decrypt", "Extracts a container next to it, or into the folder given with -o."),
+    ("cli.h_decrypt", "Extract one or more containers beside each input or into the folder given with -o. Select any one part of a split file."),
     ("cli.h_list", "Shows the contents of a container."),
     ("cli.h_add", "Adds files or folders to a container."),
     ("cli.h_remove", "Removes entries from a container; their old data is overwritten."),

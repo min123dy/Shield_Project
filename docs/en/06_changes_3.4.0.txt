@@ -1,0 +1,12 @@
+SHIELD 3.4.0 changes
+
+- Generate 8–256 character passwords with the requested character classes and optional look-alike filtering.
+  Save them separately before use. The generator never copies a password automatically.
+- Split output in whole KiB, MiB, GiB or TiB. Keep every part together with its original filename.
+  Start with any part to stream the whole set without writing a combined file.
+- Encrypt individual files under a folder or decrypt multiple containers. Recursive and split jobs keep originals.
+  A chosen destination gathers results in one folder and avoids overwrites. The default is beside each source.
+- Check the entire authenticated payload and padding without extracting files.
+- The DLL and Linux shared library add shield_encrypt_parts_utf8 while retaining ABI 1.
+- Unchanged v2 and optional v3 ciphertext layouts. No new magic bytes, public index, comments or sidecar.
+  Names, sizes and storage locations can still be revealing. See 12_file_operations.md.

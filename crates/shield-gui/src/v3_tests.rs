@@ -121,3 +121,38 @@ fn short_password_is_a_warning_and_low_pim_still_blocks() {
     assert!(a.encrypt_problems().contains(&crate::i18n::t("pw.b_confirm").to_string()));
     let _ = std::fs::remove_dir_all(d.parent().unwrap());
 }
+
+#[test]
+fn split_and_recursive_modes_protect_originals_and_accept_multiple_drops() {
+    let dir = tmpdir();
+    let part = dir.join("sample.shd.000003");
+    let other = dir.join("other.shd");
+    std::fs::write(&part, b"test").unwrap();
+    std::fs::write(&other, b"test").unwrap();
+    let mut a = EncApp::new(Settings::default(), Start::Default);
+    a.sh.set.shred_default = true;
+    a.split = true;
+    assert!(!a.shred_enabled());
+    assert_eq!(a.split_size(), Ok(Some(100 << 20)));
+    a.part_number = "0".into();
+    assert!(a.split_size().is_err());
+    a.split = false;
+    a.recursive = true;
+    assert!(!a.shred_enabled());
+    a.select(part.clone());
+    a.select(other.clone());
+    a.select(other.clone());
+    assert_eq!(a.tab, Tab::Decrypt);
+    assert_eq!(a.selected.as_ref(), Some(&part));
+    assert_eq!(a.more, [other]);
+    assert_eq!(crate::parse_args(&[part.to_string_lossy().into_owned()]), Start::Decrypt(Some(part)));
+    a.check_only = true;
+    draw(&mut a, 2);
+    a.generator.fill(&mut a.pw, &mut a.pw2).unwrap();
+    assert!(a.pw.ct_eq(&a.pw2));
+    assert!(a.generator.needs_save());
+    a.clear_secrets();
+    assert!(!a.generator.needs_save());
+    assert!(!a.has_secrets());
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}

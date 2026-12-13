@@ -25,7 +25,7 @@ fn candidate(dir: &Path, base: &str, i: u32) -> PathBuf {
 pub fn free_output(dir: &Path, base: &str) -> Option<PathBuf> {
     for i in 1..10_000 {
         let p = candidate(dir, base, i);
-        if missing(&p)? {
+        if missing(&p)? && missing(&crate::volumes::first(&p))? {
             return Some(p);
         }
     }
@@ -65,7 +65,7 @@ pub fn separate_outputs(items: &[PathBuf], destination: Option<&Path>, naming: N
             *index += 1;
             let name = p.file_name()?.to_str()?;
             let key = real.join(name.to_lowercase());
-            if used.insert(key) && missing(&p)? {
+            if used.insert(key) && missing(&p)? && missing(&crate::volumes::first(&p))? {
                 outputs.push(p);
                 break;
             }

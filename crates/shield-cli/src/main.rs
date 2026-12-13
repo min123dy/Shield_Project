@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 static SIGNALS: AtomicU32 = AtomicU32::new(0);
 
 /// Commands that read passwords, key files or keys.
-const SECRET_CMDS: &[&str] = &["encrypt", "decrypt", "list", "add", "remove", "change-password", "rekey", "keyfile"];
+const SECRET_CMDS: &[&str] = &["encrypt", "decrypt", "list", "add", "remove", "change-password", "rekey", "keyfile", "generate"];
 
 fn on_signal() {
     if SIGNALS.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -161,6 +161,7 @@ fn real_main(mut argv: Vec<String>) -> i32 {
         "change-password" => cmds::change_password(&mut cx),
         "rekey" => cmds::rekey(&mut cx),
         "keyfile" => tools::keyfile(&mut cx),
+        "generate" => cmds::generate(&cx),
         "verify" => match tools::verify(&mut cx) {
             Ok(c) => return finish(c),
             Err(e) => Err(e),

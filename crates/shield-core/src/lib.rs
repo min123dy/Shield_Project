@@ -6,7 +6,10 @@
 
 pub mod ads;
 pub mod archive;
+pub mod batch;
 pub mod buildinfo;
+pub mod generator;
+pub mod volumes;
 pub mod compress;
 pub mod container;
 pub mod crypto;

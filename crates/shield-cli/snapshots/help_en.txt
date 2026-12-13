@@ -7,8 +7,12 @@ COMMANDS
   encrypt <items...>        Creates a new container. Several items go into one
                             container, or into one container each with
                             --separate.
-  decrypt <file.shd>        Extracts a container next to it, or into the folder
-                            given with -o.
+  decrypt <file or folder>...
+                            Extract one or more containers beside each input or
+                            into the folder given with -o. Select any one part
+                            of a split file.
+  generate                  Show one random password in the terminal without
+                            saving it.
   list <file.shd>           Shows the contents of a container.
   add <file.shd> <items...>
                             Adds files or folders to a container.
@@ -86,6 +90,9 @@ OPTIONS
                             compression
   --serpent                 add Serpent-256-CTR to the payload (slower, requires
                             Shield 3.3.0 or later)
+  --split size              split the output, e.g. 100MiB (KiB/MiB/GiB/TiB)
+  -r, --recursive           encrypt individual files in subfolders, preserve
+                            originals, skip .shd and links
   --include-streams         also overwrite alternate data streams (Windows)
   --allow-weak              use a new password even though it has warnings (too
                             short, common, key file only); --yes does not do
@@ -111,12 +118,15 @@ GENERAL OPTIONS
 
 ===== decrypt
 USAGE
-  shield decrypt [options] <file.shd>
+  shield decrypt [options] <file or folder>...
 
-  Extracts a container next to it, or into the folder given with -o.
+  Extract one or more containers beside each input or into the folder given with
+  -o. Select any one part of a split file.
 
 OPTIONS
   -o, --output <folder>     folder to extract into
+  -r, --recursive           find containers and split sets in subfolders
+  --check                   verify all chunks without extracting (cannot use -o)
 
 CREDENTIALS
   -k, --keyfile <path>      key file (repeat for several)
@@ -127,6 +137,26 @@ CREDENTIALS
                             settings and together with --allow-arg-secrets;
                             other programs can see it
   --allow-arg-secrets       accept --password / --new-password for this run
+
+GENERAL OPTIONS
+  -q, --quiet               errors only
+  --json                    results as JSON (never secrets)
+  -y, --yes                 answer questions with yes (warnings are still
+                            printed); not for weak passwords (--allow-weak) and
+                            never for wipe
+  --lang ko|en              language of the output
+
+===== generate
+USAGE
+  shield generate [options]
+
+  Show one random password in the terminal without saving it.
+
+OPTIONS
+  --length 8-256            length (default 24)
+  --sets ulds               u uppercase, l lowercase, d digits, s symbols
+                            (default ulds)
+  --similar                 include similar-looking characters
 
 GENERAL OPTIONS
   -q, --quiet               errors only

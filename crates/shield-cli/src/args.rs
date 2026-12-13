@@ -32,6 +32,8 @@ pub const COMMANDS: &[Spec] = &[
             Opt("wipe-free", false, None),
             Opt("strength", true, None),
             Opt("serpent", false, None),
+            Opt("split", true, None),
+            Opt("recursive", false, Some('r')),
             Opt("include-streams", false, None),
             Opt("allow-weak", false, None),
         ],
@@ -40,7 +42,8 @@ pub const COMMANDS: &[Spec] = &[
         1,
         usize::MAX,
     ),
-    Spec("decrypt", &[Opt("output", true, Some('o'))], true, false, 1, 1),
+    Spec("decrypt", &[Opt("output", true, Some('o')), Opt("recursive", false, Some('r')), Opt("check", false, None)], true, false, 1, usize::MAX),
+    Spec("generate", &[Opt("length", true, None), Opt("sets", true, None), Opt("similar", false, None)], false, false, 0, 0),
     Spec("list", &[], true, false, 1, 1),
     Spec("add", &[Opt("into", true, None), Opt("overwrite", false, None), Opt("shred", false, None), Opt("passes", true, None), Opt("strength", true, None)], true, false, 2, usize::MAX),
     Spec("remove", &[Opt("passes", true, None), Opt("strength", true, None)], true, false, 2, usize::MAX),
@@ -203,6 +206,11 @@ pub fn parse_with(argv: &[String], exists: &dyn Fn(&str) -> bool) -> Result<Args
     if a.items.len() < s.4 || a.items.len() > s.5 {
         return Err(("cli.item_count", cmd.to_string()));
     }
+    if matches!(a.cmd.as_str(), "list" | "add" | "remove" | "change-password" | "rekey")
+        && a.items.first().is_some_and(|p| crate::volumes::part_info(std::path::Path::new(p)).is_some())
+    {
+        return Err(("vol.only", String::new()));
+    }
     Ok(a)
 }
 
@@ -231,11 +239,24 @@ mod tests {
     }
 
     #[test]
+    fn numbered_parts_are_read_only_and_use_the_streaming_reader() {
+        for command in ["list", "change-password", "rekey"] {
+            assert_eq!(p(&[command, "test.shd.000001"]).unwrap_err().0, "vol.only");
+        }
+        for command in ["add", "remove"] {
+            assert_eq!(p(&[command, "test.shd.000002", "example"]).unwrap_err().0, "vol.only");
+        }
+        assert!(p(&["decrypt", "--check", "test.shd.000002"]).is_ok());
+    }
+
+    #[test]
     fn mistakes_are_usage_errors() {
         assert!(p(&["encrypt", "--serpent", "a.txt"]).unwrap().has("serpent"));
         assert!(p(&["decrypt", "--serpent", "a.shd"]).is_err());
         assert_eq!(p(&["encrypt"]).unwrap_err().0, "cli.item_count");
-        assert_eq!(p(&["decrypt", "a", "b"]).unwrap_err().0, "cli.item_count");
+        assert_eq!(p(&["decrypt", "a", "b"]).unwrap().items, ["a", "b"]);
+        assert!(p(&["decrypt", "-r", "--check", "d"]).unwrap().has("check"));
+        assert_eq!(p(&["encrypt", "--split", "2MiB", "a"]).unwrap().val("split"), Some("2MiB"));
         assert_eq!(p(&["frobnicate"]).unwrap_err().0, "cli.unknown_cmd");
         assert_eq!(p(&["encrypt", "a", "--bogus"]).unwrap_err().0, "cli.unknown_opt");
         assert_eq!(p(&["encrypt", "a", "-o"]).unwrap_err().0, "cli.needs_value");

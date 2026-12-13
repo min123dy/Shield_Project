@@ -8,7 +8,6 @@ use crate::crypto::{encrypt_stream, read_header, stream_body, ChunkReader, Cred,
 use crate::entropy::rand_hex;
 use crate::format::*;
 use crate::i18n::{t, tf};
-use crate::lock::{lock_container, Mode};
 use crate::manifest::{compare, shred_listed, Digests, Manifest};
 use crate::progress::*;
 use crate::sectemp::SecTemp;
@@ -50,6 +49,7 @@ pub fn check_new_password(pw: &str, confirm_ok: Option<bool>, overflow: bool, pi
 
 pub struct Opts {
     pub serpent: bool,
+    pub split_bytes: Option<u64>,
     pub shred_src: bool,
     /// Overwrite passes for the originals (3 or 7). TRIM runs by itself afterwards on flash.
     pub passes: Passes,
@@ -256,6 +256,12 @@ pub fn do_encrypt_many(srcs: &[PathBuf], dst: &Path, c: &Cred, o: &Opts) -> R<St
     if srcs.is_empty() {
         return Err(t("eng.nothing").into());
     }
+    if let Some(size) = o.split_bytes {
+        if o.shred_src || o.wipe_free_after {
+            return Err(t("batch.keep").into());
+        }
+        crate::volumes::validate(dst, size)?;
+    }
     check_paths(srcs, dst, &o.keyfiles)?;
     if o.shred_src && srcs.iter().any(|s| fs::symlink_metadata(s).is_ok_and(|m| m.file_type().is_symlink())) {
         return Err(t("eng.link_shred").into());
@@ -308,10 +314,14 @@ pub fn do_encrypt_many(srcs: &[PathBuf], dst: &Path, c: &Cred, o: &Opts) -> R<St
     m.expected(&mut want, &mut want_dirs)?;
     verify_container(&part.path, &h, c, &want, &want_dirs, m.total)?;
     check_cancel()?;
-    rename_noreplace(&part.path, dst).map_err(|x| tf("eng.save_failed", &[&x]))?;
-    part.keep();
-
     let mut msg = tf("eng.enc_done", &[&comp_desc(&h.meta), &m.files.len()]);
+    if let Some(size) = o.split_bytes {
+        let n = crate::volumes::publish(&part.path, dst, size, h.file_len)?;
+        msg += &tf("vol.done", &[&n, &crate::volumes::first(dst).display()]);
+    } else {
+        rename_noreplace(&part.path, dst).map_err(|x| tf("eng.save_failed", &[&x]))?;
+        part.keep();
+    }
     if m.skipped > 0 {
         msg += &tf("eng.skipped", &[&m.skipped]);
     }
@@ -420,19 +430,17 @@ pub fn do_decrypt(src: &Path, outdir: &Path, c: &Cred, o: DecOpts) -> R<String> 
 
 /// Returns the published file or folder, including any collision suffix, and the user-facing message.
 pub fn do_decrypt_with_path(src: &Path, outdir: &Path, c: &Cred, o: DecOpts) -> R<(PathBuf, String)> {
+    set_stage(ST_DECRYPT);
+    let (mut input, h) = crate::volumes::Input::open(src, c)?;
+    let src = &input.base;
     let stem = if src.extension().is_some_and(|x| x.eq_ignore_ascii_case("shd")) { src.file_stem() } else { src.file_name() };
     let archive_name = safe_name(&archive::sanitize_component(stem.and_then(|s| s.to_str()).unwrap_or(""))).unwrap_or_else(|| "decrypted".to_string());
-    let _lock = lock_container(src, Mode::Shared)?; // before the key derivation
-    set_stage(ST_DECRYPT);
-    let mut f = crate::container::open_regular(src)?;
-    let h = read_header(&mut f, c)?;
     if h.meta.comp_method == COMP_LZMA2 && h.meta.comp_dict as u64 > sysinfo::avail_mem() / 2 {
         return Err(tf("eng.no_mem", &[&human(h.meta.comp_dict as u64)]));
     }
     sysinfo::require_space(outdir, h.meta.real_len.saturating_add(h.meta.total_unpacked).saturating_add(64 << 20), t("eng.space_dec"))?;
     let mut st = SecTemp::create(outdir).map_err(e)?;
-    stream_body(&mut f, &h, &mut st)?; // every chunk authenticated before extraction starts
-    drop(f);
+    crate::crypto::stream_after_header(&mut input, &h, &mut st)?;
     st.flush().map_err(e)?;
 
     set_stage(ST_EXTRACT);
@@ -455,7 +463,7 @@ pub fn do_decrypt_with_path(src: &Path, outdir: &Path, c: &Cred, o: DecOpts) -> 
     // B-7: the download mark goes on while everything is still in the private staging folder, so
     // nothing appears at the destination unmarked (security review 2026-11-08); the move below
     // is a rename on the same volume, which keeps it
-    let motw_warn = match crate::ads::propagate(src, &items, o.strict_motw) {
+    let motw_warn = match input.propagate(&items, o.strict_motw) {
         Ok(w) => w,
         Err(x) => {
             let msg = tf("eng.motw_strict", &[&outdir.display(), &x]);

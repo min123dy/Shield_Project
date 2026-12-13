@@ -60,6 +60,15 @@ pub struct EncApp {
     pub items: Vec<PathBuf>,
     /// Container for decryption / key change.
     pub selected: Option<PathBuf>,
+    pub more: Vec<PathBuf>,
+    pub recursive: bool,
+    pub dec_tree: bool,
+    pub check_only: bool,
+    pub split: bool,
+    pub part_number: String,
+    pub part_unit: usize,
+    pub generator: ui::Generator,
+    pub replacement: ui::Generator,
     pub recent: Vec<PathBuf>,
     pub keyfiles: Vec<PathBuf>,
     pub pw: SecretBuf,
@@ -115,6 +124,15 @@ impl EncApp {
             tab,
             items: vec![],
             selected: None,
+            more: Vec::new(),
+            recursive: false,
+            dec_tree: false,
+            check_only: false,
+            split: false,
+            part_number: "100".into(),
+            part_unit: 1,
+            generator: ui::Generator::default(),
+            replacement: ui::Generator::default(),
             recent: vec![],
             keyfiles: vec![],
             pw: SecretBuf::new(),
@@ -193,7 +211,7 @@ impl EncApp {
             self.wipe.add(p);
             return;
         }
-        let shd = is_shd(&p) && p.is_file();
+        let shd = (crate::batch::container_name(&p) && p.is_file()) || (self.tab == Tab::Decrypt && p.is_dir());
         if matches!(self.tab, Tab::Encrypt | Tab::Decrypt | Tab::Algo | Tab::Help | Tab::Settings) {
             self.tab = if shd { Tab::Decrypt } else { Tab::Encrypt };
         }
@@ -202,11 +220,39 @@ impl EncApp {
             self.recent.truncate(8);
         }
         if shd && self.tab != Tab::Encrypt {
-            self.selected = Some(p);
+            if self.tab == Tab::Decrypt {
+                self.add_decrypt(p);
+            } else {
+                self.more.clear();
+                self.selected = Some(p);
+            }
         } else if !self.items.contains(&p) {
             self.items.push(p);
             self.shred_ack = false;
         }
+    }
+
+    pub fn add_decrypt(&mut self, path: PathBuf) {
+        if path.is_dir() {
+            self.dec_tree = true;
+        }
+        if self.selected.is_none() {
+            self.selected = Some(path);
+        } else if self.selected.as_ref() != Some(&path) && !self.more.contains(&path) {
+            self.more.push(path);
+        }
+    }
+
+    pub fn split_size(&self) -> R<Option<u64>> {
+        if !self.split {
+            return Ok(None);
+        }
+        let unit = crate::volumes::UNITS.get(self.part_unit).ok_or(t("vol.size"))?;
+        crate::volumes::parse_size(&format!("{}{unit}", self.part_number.trim())).map(Some)
+    }
+
+    pub fn shred_enabled(&self) -> bool {
+        self.sh.set.shred_default && !self.recursive && !self.split
     }
 
     pub fn open_manager(&mut self, p: Option<&Path>) {
@@ -230,6 +276,8 @@ impl EncApp {
         self.new_pw.clear();
         self.new_pw2.clear();
         self.recent.clear();
+        self.generator.reset();
+        self.replacement.reset();
         self.pending = None;
         self.shred_ack = false;
         self.kf_only_ack = false;
@@ -251,6 +299,7 @@ impl EncApp {
             Ok(m) => {
                 self.sh.msg(true, m + &secs);
                 self.selected = None;
+                self.more.clear();
                 self.items.clear();
             }
             Err(m) if has_code(&m, C_ADS) => {
@@ -274,7 +323,13 @@ impl EncApp {
         }
         let pim = self.pim_of(self.custom_pim, self.pim);
         new_cred_problems(&mut v, &self.pw, &self.pw2, pim, &self.keyfiles, self.kf_only_ack, false);
-        if self.sh.set.shred_default && !self.shred_ack {
+        if let Err(x) = self.split_size() {
+            v.push(x);
+        }
+        if self.generator.needs_save() && !self.pw.is_empty() {
+            v.push(t("gen.save_first").into());
+        }
+        if self.shred_enabled() && !self.shred_ack {
             v.push(t("p.shred_ack").into());
         }
         v
@@ -283,7 +338,7 @@ impl EncApp {
     pub fn decrypt_problems(&self) -> Vec<String> {
         let mut v = Vec::new();
         match &self.selected {
-            Some(p) if p.is_file() => {}
+            Some(p) if p.is_file() || (self.dec_tree && p.is_dir()) => {}
             _ => v.push(t("p.pick_shd").into()),
         }
         if self.pw.overflow {
@@ -297,6 +352,12 @@ impl EncApp {
 
     pub fn rekey_problems(&self) -> Vec<String> {
         let mut v = self.decrypt_problems();
+        if !self.more.is_empty() || self.selected.as_deref().is_some_and(|p| p.is_dir() || crate::volumes::part_info(p).is_some()) {
+            v.push(t("batch.rekey").into());
+        }
+        if self.replacement.needs_save() && !self.new_pw.is_empty() {
+            v.push(t("gen.save_first").into());
+        }
         let pim = self.pim_of(self.new_custom_pim, self.new_pim);
         new_cred_problems(&mut v, &self.new_pw, &self.new_pw2, pim, &self.new_keyfiles, self.new_kf_only_ack, true);
         v
@@ -335,7 +396,7 @@ impl EncApp {
     /// flash and copy-on-write storage). Jobs that overwrite nothing start right away.
     fn confirm_shred(&mut self, a: ShredAction) {
         let paths: Vec<&Path> = match a {
-            ShredAction::Encrypt if self.sh.set.shred_default => self.items.iter().map(PathBuf::as_path).collect(),
+            ShredAction::Encrypt if self.shred_enabled() => self.items.iter().map(PathBuf::as_path).collect(),
             ShredAction::Rekey => self.selected.iter().map(PathBuf::as_path).collect(),
             ShredAction::Encrypt => return self.start_encrypt(),
         };

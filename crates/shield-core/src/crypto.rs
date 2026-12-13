@@ -225,6 +225,12 @@ impl Header {
 
 /// Reads slots + meta, authenticates, validates the meta and the exact file size.
 pub fn read_header(f: &mut File, c: &Cred) -> R<Header> {
+    read_header_inner(f, c, false)
+}
+
+/// With a split stream the first file holds the entire header. Validate the
+/// remaining length against every physical part in volumes::Input.
+pub(crate) fn read_header_inner(f: &mut File, c: &Cred, split: bool) -> R<Header> {
     let file_len = f.metadata().map_err(e)?.len();
     // 3.1.0 #13: too short to be a container: no 256 MiB key derivation for it
     if file_len < MIN_CONTAINER {
@@ -250,10 +256,11 @@ pub fn read_header(f: &mut File, c: &Cred) -> R<Header> {
     )
     .map_err(|_| bad())?;
     let meta = decode_meta(&mp[..])?; // authentic from here on: errors are "unsupported"
-    if expected_size(meta.padded_len) != Some(file_len) {
+    let expected = expected_size(meta.padded_len).ok_or_else(size_mismatch)?;
+    if file_len > expected || (!split && file_len != expected) {
         return Err(size_mismatch());
     }
-    Ok(Header { slot_idx, dek, prefix, meta_tag, meta, file_len })
+    Ok(Header { slot_idx, dek, prefix, meta_tag, meta, file_len: expected })
 }
 
 /// Chunk sealing/opening for one file.
@@ -392,7 +399,11 @@ pub fn encrypt_stream<Rd: Read, W: Write>(inp: &mut Rd, out: &mut W, c: &Cred, m
 /// plaintext bytes to `out`. Each chunk is written only after its own tag verified.
 pub fn stream_body<W: Write>(f: &mut File, h: &Header, out: &mut W) -> R<()> {
     f.seek(SeekFrom::Start(HEADER as u64)).map_err(e)?;
-    let mut r = BufReader::with_capacity(1 << 20, &mut *f);
+    stream_after_header(f, h, out)
+}
+
+pub(crate) fn stream_after_header(reader: impl Read, h: &Header, out: &mut impl Write) -> R<()> {
+    let mut r = BufReader::with_capacity(1 << 20, reader);
     let dc = h.cipher()?;
     let n = h.n_chunks();
     let mut buf = Zeroizing::new(vec![0u8; CHUNK + TAG]);

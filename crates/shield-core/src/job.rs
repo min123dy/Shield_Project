@@ -27,6 +27,7 @@ pub struct Job<T> {
 impl<T: Send + 'static> Job<T> {
     pub fn spawn<F: FnOnce() -> R<T> + Send + 'static>(title: &'static str, stages: Vec<u8>, f: F) -> Job<T> {
         CANCEL.store(false, Ordering::Relaxed);
+        set_batch(0, 0);
         set_stage(0);
         let (tx, rx) = channel();
         std::thread::spawn(move || {

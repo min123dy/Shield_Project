@@ -1,15 +1,30 @@
-SHIELD 3.3.0 - 사용 방법 및 안전 안내
+SHIELD 3.4.0 - 사용 방법 및 안전 안내
 ===================================
 
 이 문서는 시작 메뉴의 "Shield 사용 설명서"와 설치 폴더의 "사용 방법.txt"(Linux: /usr/share/doc/shield)로
 다시 열 수 있습니다. 두 창 모두 '사용법' 탭에 같은 핵심 내용이 있습니다. English: docs\en\03_usage.txt
 
+3.4.0 빠른 사용법
+-----------------
+- 비밀번호 생성기에서 길이와 문자 종류를 선택하세요. 보기로 확인하고 별도로 보관해야 합니다.
+  터미널에서는 shield generate --length 32 --sets ulds
+- 출력 파일 분할은 KiB, MiB, GiB, TiB 정수 단위입니다. 예시 명령은 아래와 같습니다.
+  shield encrypt --split 100MiB photos -o backup.shd
+  shield decrypt --check backup.shd.000001
+  shield decrypt backup.shd.000001 -o restored
+  모든 조각을 한 폴더에 유지하고 하나를 복호화 화면에 놓으세요. 분할 파일은 편집과 키 변경을 지원하지 않습니다.
+- shield encrypt -r photos -o encrypted 로 하위 폴더까지 파일마다 따로 암호화합니다.
+  shield decrypt -r encrypted -o restored 로 같은 비밀번호·PIM·키 파일을 쓰는 묶음을 복원합니다.
+  출력 폴더는 미리 만드세요. 지정하면 결과가 한 폴더에 모입니다. 기본 위치는 원본 옆입니다.
+- 분할과 재귀 처리에서 원본은 보존됩니다. 조각 번호와 파일 크기, 작업 이력 등은 보일 수 있습니다.
+  분할에는 전체 암호문과 모든 조각을 담을 공간이 필요합니다. 전체 검사 후 별도 폴더에서 시험 복원하세요.
+
 0. 설치와 업그레이드
 --------------------
-- Windows: Shield_v3.3.0_x64.msi. 첫 화면의 주의사항을 읽고 확인란을 선택한 뒤 [설치]. 이전 버전은 자동으로
+- Windows: Shield_v3.4.0_x64.msi. 첫 화면의 주의사항을 읽고 확인란을 선택한 뒤 [설치]. 이전 버전은 자동으로
   업그레이드합니다. 설치 폴더가 PATH에 추가되므로 새 명령 창에서 shield 명령을 쓸 수 있습니다.
-- Linux: sudo apt install ./shield_v3.3.0_amd64.deb (앱 메뉴, /usr/bin/shield, 파일 관리자 메뉴, .shd 연결).
-  설치 없이: chmod +x Shield_v3.3.0_x86_64.AppImage 후 실행, 또는 콘솔 전용 shield-console_v3.3.0_linux_x64.
+- Linux: sudo apt install ./shield_v3.4.0_amd64.deb (앱 메뉴, /usr/bin/shield, 파일 관리자 메뉴, .shd 연결).
+  설치 없이: chmod +x Shield_v3.4.0_x86_64.AppImage 후 실행, 또는 콘솔 전용 shield-console_v3.4.0_linux_x64.
 - 3.0은 2.x와 같은 파일 형식이라 2.x 컨테이너를 그대로 엽니다. 1.x 형식은 열지 않습니다.
 - 받은 파일은 먼저 검증하세요: gpg --verify <파일>.sig <파일>, 또는 이미 설치된 Shield로
   shield verify <파일> <파일>.sig --key <공개키.asc>. 공개키 지문을 개발자가 따로 알려 준 지문과 비교하세요.

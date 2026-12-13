@@ -181,7 +181,7 @@ pub unsafe extern "C" fn shield_encrypt_utf8(
     raw: *const Credentials,
 ) -> i32 {
     // SAFETY: the caller provides the same pointer guarantees as encrypt().
-    unsafe { encrypt(src, dst, raw, false) }
+    unsafe { encrypt(src, dst, raw, false, None) }
 }
 
 /// Encrypt the payload with Serpent-256-CTR inside XChaCha20-Poly1305.
@@ -196,7 +196,27 @@ pub unsafe extern "C" fn shield_encrypt_serpent_utf8(
     raw: *const Credentials,
 ) -> i32 {
     // SAFETY: the caller provides the same pointer guarantees as encrypt().
-    unsafe { encrypt(src, dst, raw, true) }
+    unsafe { encrypt(src, dst, raw, true, None) }
+}
+
+/// Write numbered parts of at most part_bytes bytes. The destination is the
+/// .shd base path. shield_last_output returns the first part.
+///
+/// # Safety
+/// All pointers have the same requirements as [shield_encrypt_utf8].
+#[no_mangle]
+pub unsafe extern "C" fn shield_encrypt_parts_utf8(
+    src: *const c_char,
+    dst: *const c_char,
+    raw: *const Credentials,
+    part_bytes: u64,
+    serpent: u32,
+) -> i32 {
+    if serpent > 1 || part_bytes < 1024 || !part_bytes.is_multiple_of(1024) {
+        return run(|| Err(invalid("Expected whole KiB and a Serpent flag of 0 or 1.")));
+    }
+    // SAFETY: the caller provides the same pointer guarantees as encrypt().
+    unsafe { encrypt(src, dst, raw, serpent == 1, Some(part_bytes)) }
 }
 
 unsafe fn encrypt(
@@ -204,12 +224,14 @@ unsafe fn encrypt(
     dst: *const c_char,
     raw: *const Credentials,
     serpent: bool,
+    split_bytes: Option<u64>,
 ) -> i32 {
     run(|| {
         // SAFETY: borrowed only within this synchronous call.
         let (src, dst, (cred, files)) =
             unsafe { (path(src)?, path(dst)?, credentials(raw, true)?) };
         let opts = engine::Opts {
+            split_bytes,
             serpent,
             shred_src: false,
             wipe_free_after: false,
@@ -219,7 +241,12 @@ unsafe fn encrypt(
             strength: shield_core::compress::Strength::Auto,
         };
         let msg = engine::do_encrypt(&src, &dst, &cred, &opts).map_err(failure)?;
-        Ok((dst, msg))
+        let output = if split_bytes.is_some() {
+            shield_core::volumes::first(&dst)
+        } else {
+            dst
+        };
+        Ok((output, msg))
     })
 }
 
@@ -252,11 +279,8 @@ pub unsafe extern "C" fn shield_verify_utf8(src: *const c_char, raw: *const Cred
     run(|| {
         // SAFETY: borrowed only within this synchronous call.
         let (src, (cred, _)) = unsafe { (path(src)?, credentials(raw, false)?) };
-        let _lock = lock::lock_container(&src, lock::Mode::Shared).map_err(failure)?;
-        let mut f = container::open_regular(&src).map_err(failure)?;
-        let h = crypto::read_header(&mut f, &cred).map_err(failure)?;
-        crypto::stream_body(&mut f, &h, &mut std::io::sink()).map_err(failure)?;
-        Ok((PathBuf::new(), i18n::tf("cont.body_ok", &[&h.n_chunks()])))
+        let message = shield_core::volumes::verify(&src, &cred).map_err(failure)?;
+        Ok((PathBuf::new(), message))
     })
 }
 

@@ -58,7 +58,7 @@ fn appended_fragments_start_with_a_separator_in_both_languages() {
 
 fn source_keys() -> BTreeSet<String> {
     const PREFIXES: &[&str] = &[
-        "ads", "algo", "arc", "cap", "col", "comp", "cont", "crypto", "dlg", "eng", "err", "fmt", "help", "i", "job", "kf", "m", "man", "p", "pw", "set", "shell",
+        "batch", "gen", "vol", "ads", "algo", "arc", "cap", "col", "comp", "cont", "crypto", "dlg", "eng", "err", "fmt", "help", "i", "job", "kf", "m", "man", "p", "pw", "set", "shell",
         "st", "stage", "stage_s", "sys", "tab", "ui", "v", "wipe", "sig", "upd", "cli", "ent", "info", "multi", "harden", "win", "sd",
     ];
     // file names that look like keys ("m.shd" in a test)

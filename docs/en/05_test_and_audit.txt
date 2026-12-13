@@ -1,3 +1,28 @@
+SHIELD 3.4.0 tests and review
+==============================
+2026-12-13 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --no-fail-fast --workspace --release --locked
+  Windows 387 passed, 0 failed, 3 ignored by default
+  Linux   389 passed, 0 failed, 2 ignored by default
+Both passed cargo clippy --workspace --release --locked --all-targets -- -D warnings. All 47 Nautilus tests passed.
+The defaults exclude fixture generation and the live GitHub release test. Windows also excludes a helper
+invoked by another test. The suite was rerun after extending the translation scanner and guarding split input.
+
+- On each OS, verified the other SDK's split v2 and v3 samples from the last part, then restored
+  from a middle part and compared 262145 bytes per file. Part size was 17 KiB. Missing parts, final
+  byte tampering, invalid sizes and split requests against an older library were rejected. Ordered
+  concatenations were readable with the 3.3.0 SDK on both systems.
+- Python examples for v2, v3 and split restore passed on both systems. Built the C example with the
+  split API using MSVC and cc. Restored 262153 bytes from the second part of a v3 set with 16 KiB
+  parts and compared with the original.
+- Ran the Linux static console on regular v2 and v3 files and on two nested files with the same
+  name. Checked 8 KiB parts, deduplication, whole-stream verification, restore, terminal generation
+  and refusal of redirected output and JSON. Checked Windows help and split command rejection.
+- Automated tests cover frame rendering, multiple drops, password save acknowledgement and preservation
+  of originals. Full physical desktop interaction, ARM64, TiB-scale data and power loss were outside
+  this run. See 09_security_report.txt for policy exceptions.
+
 SHIELD 3.3.0 tests and review
 =============================
 2026-12-13 · Rust 1.99.1 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64

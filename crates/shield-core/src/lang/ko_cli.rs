@@ -70,7 +70,7 @@ pub static T: crate::i18n::Table = &[
     ("cli.s_gui", "[encrypt [항목...] | decrypt [파일.shd] | explorer [파일.shd] | settings | open <파일.shd> | wipe [항목...]]"),
     ("cli.s_wipe", "<항목...>"),
     ("cli.h_encrypt", "새 컨테이너를 만듭니다. 여러 항목은 컨테이너 하나로 묶고, --separate이면 항목마다 하나씩 만듭니다."),
-    ("cli.h_decrypt", "컨테이너를 같은 폴더나 -o로 지정한 폴더에 풉니다."),
+    ("cli.h_decrypt", "컨테이너 하나 또는 여러 개를 같은 폴더나 -o로 지정한 폴더에 풉니다. 분할 파일은 조각 하나만 고르세요."),
     ("cli.h_list", "컨테이너의 내용을 보여 줍니다."),
     ("cli.h_add", "컨테이너에 파일이나 폴더를 추가합니다."),
     ("cli.h_remove", "컨테이너에서 항목을 지우고 그 이전 데이터를 덮어씁니다."),

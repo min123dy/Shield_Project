@@ -6,7 +6,7 @@ fn cred(p: &str, pim: u32) -> Cred {
     Cred { pw: crate::password::normalize(p), kf: None, pim }
 }
 fn opts() -> Opts {
-    Opts { serpent: false, shred_src: false, passes: crate::wipe::Passes::Three, wipe_free_after: false, strength: crate::compress::Strength::Auto, keyfiles: vec![], streams: StreamPolicy::Ask }
+    Opts { split_bytes: None, serpent: false, shred_src: false, passes: crate::wipe::Passes::Three, wipe_free_after: false, strength: crate::compress::Strength::Auto, keyfiles: vec![], streams: StreamPolicy::Ask }
 }
 fn tmpdir() -> PathBuf {
     let d = std::env::temp_dir().join(format!("shield_gt_{}", crate::entropy::rand_hex().unwrap()));

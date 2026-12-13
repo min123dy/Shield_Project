@@ -287,3 +287,32 @@ fn wipe_needs_the_settings_password_when_the_settings_ask_for_it() {
     assert_eq!(std::fs::read(&f).unwrap(), b"secret", "nothing was overwritten or deleted");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn recursive_split_and_check_never_delete_sources_or_publish_twice() {
+    let d = dir();
+    let source = d.join("docs");
+    let sub = source.join("other");
+    let encrypted = d.join("encrypted");
+    let out = d.join("restored");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::create_dir(&encrypted).unwrap();
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(source.join("a.txt"), b"alpha").unwrap();
+    std::fs::write(sub.join("a.txt"), b"beta").unwrap();
+    std::fs::write(sub.join("existing.shd"), b"do not include").unwrap();
+    assert!(run(&["encrypt", "--recursive", "--shred", s(&source)]).is_err());
+    assert!(run(&["encrypt", "--split", "1KiB", "--shred", s(&source)]).is_err());
+    run(&["encrypt", "-r", "--split", "4KiB", "-o", s(&encrypted), s(&source)]).unwrap();
+    assert!(sub.join("a.txt").exists());
+    let jobs = crate::batch::collect(std::slice::from_ref(&encrypted), true, false).unwrap();
+    assert_eq!(jobs.len(), 2);
+    run(&["decrypt", "--check", "-r", s(&encrypted)]).unwrap();
+    assert!(run(&["decrypt", "--check", "-o", s(&out), s(&jobs[0])]).is_err());
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+    run(&["decrypt", "-o", s(&out), s(&jobs[0]), s(&jobs[1]), s(&jobs[0])]).unwrap();
+    let mut values: Vec<_> = std::fs::read_dir(&out).unwrap().map(|p| std::fs::read(p.unwrap().path()).unwrap()).collect();
+    values.sort();
+    assert_eq!(values, [b"alpha".to_vec(), b"beta".to_vec()]);
+    let _ = std::fs::remove_dir_all(d);
+}
