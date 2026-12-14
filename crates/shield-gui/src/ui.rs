@@ -81,7 +81,15 @@ pub fn secret_field(ui: &mut egui::Ui, id: &str, buf: &mut SecretBuf, placeholde
                             buf.push_str(s);
                             buf.pasted = true;
                         }
-                        egui::Event::Key { key: egui::Key::Backspace, pressed: true, .. } => buf.pop(),
+                        egui::Event::Key { key: egui::Key::Backspace, pressed: true, .. } => {
+                            buf.pop();
+                            if buf.is_empty() {
+                                // Never accept a truncated value. Reset only once
+                                // the entire entry has been removed.
+                                buf.overflow = false;
+                                reveal = false;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -186,7 +194,7 @@ pub fn pim_picker(ui: &mut egui::Ui, custom: &mut bool, pim: &mut u32, decryptin
 
 /// Key file list with add/remove (+ generate with an adjustable size). Generation never waits for
 /// mouse input (A-3). Returns a status message.
-pub fn keyfile_list(ui: &mut egui::Ui, list: &mut Vec<PathBuf>, gen_kib: Option<&mut u32>) -> Option<(bool, String)> {
+pub fn keyfile_list(ui: &mut egui::Ui, list: &mut Vec<PathBuf>, gen_kib: Option<(&mut u32, bool)>) -> Option<(bool, String)> {
     let mut msg = None;
     let mut rm: Option<usize> = None;
     if list.is_empty() {
@@ -214,9 +222,10 @@ pub fn keyfile_list(ui: &mut egui::Ui, list: &mut Vec<PathBuf>, gen_kib: Option<
                 }
             }
         }
-        if let Some(kib) = gen_kib {
+        if let Some((kib, locked)) = gen_kib {
             ui.label(t("ui.kf_size"));
-            ui.add(egui::DragValue::new(kib).clamp_range(1..=crate::keyfile::KF_MAX_KIB).suffix(" KiB").speed(1.0));
+            ui.add_enabled(!locked, egui::DragValue::new(&mut *kib).clamp_range(1..=crate::keyfile::KF_MAX_KIB).suffix(" KiB").speed(1.0))
+                .on_disabled_hover_text(t("set.enc_locked"));
             if ui.button(t("ui.kf_generate")).clicked() {
                 if let Some(p) = rfd::FileDialog::new().set_title(t("ui.kf_save")).set_file_name("my.key").save_file() {
                     msg = Some(match crate::keyfile::generate_keyfile(&p, *kib) {

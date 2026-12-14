@@ -75,7 +75,11 @@ pub fn propagate(container: &Path, items: &[PathBuf], strict: bool) -> R<Option<
             return if strict { Err(msg) } else { Ok(Some(msg)) };
         }
     };
-    if !rep.had_mark || rep.failed.is_empty() {
+    check_mark_result(rep, strict)
+}
+
+pub(crate) fn check_mark_result(rep: shield_platform::MotwReport, strict: bool) -> R<Option<String>> {
+    if rep.failed.is_empty() {
         return Ok(None);
     }
     let msg = tf("ads.motw_failed", &[&rep.failed.len(), &rep.failed.first().cloned().unwrap_or_default()]);
@@ -89,6 +93,13 @@ pub fn propagate(container: &Path, items: &[PathBuf], strict: bool) -> R<Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn strict_origin_check_does_not_ignore_an_unreadable_source() {
+        let failed = || shield_platform::MotwReport { failed: vec!["source".into()], ..Default::default() };
+        assert!(check_mark_result(failed(), true).is_err());
+        assert!(check_mark_result(failed(), false).unwrap().is_some());
+    }
+
     #[test]
     fn plain_files_have_no_streams_and_no_mark_means_nothing_to_do() {
         let d = std::env::temp_dir().join(format!("shield_ads_{}", crate::entropy::rand_hex().unwrap()));

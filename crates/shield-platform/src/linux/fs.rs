@@ -390,11 +390,19 @@ fn apply_marks(p: &Path, marks: &[(&str, Vec<u8>)], rep: &mut MotwReport) {
         return;
     };
     if m.file_type().is_symlink() {
+        rep.failed.push(p.display().to_string());
         return;
     }
     if m.is_dir() {
         match fs::read_dir(p) {
-            Ok(rd) => rd.flatten().for_each(|en| apply_marks(&en.path(), marks, rep)),
+            Ok(rd) => {
+                for item in rd {
+                    match item {
+                        Ok(en) => apply_marks(&en.path(), marks, rep),
+                        Err(x) => rep.failed.push(format!("{} ({x})", p.display())),
+                    }
+                }
+            }
             Err(_) => rep.failed.push(p.display().to_string()),
         }
         return;
@@ -405,17 +413,49 @@ fn apply_marks(p: &Path, marks: &[(&str, Vec<u8>)], rep: &mut MotwReport) {
     }
 }
 
-/// Copies the download-origin attributes of `src` to everything extracted. Desktop tools that
-/// honour them (file managers, some viewers) then still see where the data came from.
-pub fn motw_propagate(src: &Path, dst: &[PathBuf]) -> MotwReport {
-    let marks: Vec<(&str, Vec<u8>)> = MARKS.iter().filter_map(|n| xattr_get(src, n).ok().filter(|v| !v.is_empty() && v.len() <= 8192).map(|v| (*n, v))).collect();
-    let mut rep = MotwReport { had_mark: !marks.is_empty(), ..Default::default() };
-    if rep.had_mark {
-        for d in dst {
-            apply_marks(d, &marks, &mut rep);
+/// Preserve the first known value of each origin attribute across all parts.
+#[derive(Default)]
+pub struct DownloadMarks {
+    marks: Vec<(&'static str, Vec<u8>)>,
+    read_error: Option<String>,
+}
+
+impl DownloadMarks {
+    pub fn include(&mut self, source: &Path) {
+        for name in MARKS {
+            if self.marks.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            match xattr_get(source, name) {
+                Ok(v) if v.is_empty() => {}
+                Ok(v) if v.len() <= 8192 => self.marks.push((name, v)),
+                Err(x) if matches!(x.raw_os_error(), Some(libc::ENODATA | libc::ENOTSUP)) => {}
+                _ => {
+                    self.read_error.get_or_insert_with(|| format!("{} ({name})", source.display()));
+                }
+            }
         }
     }
-    rep
+
+    pub fn apply(self, dst: &[PathBuf]) -> MotwReport {
+        let mut rep = MotwReport { had_mark: !self.marks.is_empty(), ..Default::default() };
+        if rep.had_mark {
+            for d in dst {
+                apply_marks(d, &self.marks, &mut rep);
+            }
+        }
+        if let Some(err) = self.read_error {
+            rep.failed.push(err);
+        }
+        rep
+    }
+}
+
+/// Copies the download-origin attributes of `src` to everything extracted.
+pub fn motw_propagate(src: &Path, dst: &[PathBuf]) -> MotwReport {
+    let mut marks = DownloadMarks::default();
+    marks.include(src);
+    marks.apply(dst)
 }
 
 #[cfg(test)]

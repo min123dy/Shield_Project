@@ -254,6 +254,49 @@ pub enum ShredSkip {
     Failed(String),
 }
 
+/// Validate the object before changing any attribute and on the final writable handle.
+fn check_original(f: &File, r: &FileRec) -> Result<(), ShredSkip> {
+    let fail = |x: std::io::Error| ShredSkip::Failed(x.to_string());
+    let id = file_id(f).map_err(fail)?;
+    let md = f.metadata().map_err(fail)?;
+    if id.special || id.vol != r.id.vol || id.idx != r.id.idx || md.len() != r.size || md.modified().ok() != r.mtime {
+        return Err(ShredSkip::Changed);
+    }
+    if id.nlink > 1 {
+        return Err(ShredSkip::HardLink);
+    }
+    Ok(())
+}
+
+/// Roll back on failure through the same handle even if the path has changed.
+struct RestorePermissions {
+    file: File,
+    original: Option<fs::Permissions>,
+    path: PathBuf,
+}
+
+impl RestorePermissions {
+    fn for_readonly(file: File, path: &Path) -> std::io::Result<Self> {
+        let perm = file.metadata()?.permissions();
+        if !perm.readonly() {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        // Linux grants only owner write. Windows clears the file attribute by handle.
+        shield_platform::fs::clear_readonly(&file)?;
+        Ok(Self { file, original: Some(perm), path: path.to_owned() })
+    }
+}
+
+impl Drop for RestorePermissions {
+    fn drop(&mut self) {
+        if let Some(perm) = self.original.take() {
+            if let Err(x) = self.file.set_permissions(perm) {
+                cleanup_warning(format!("{}: {}", self.path.display(), tf("sd.f_readonly", &[&x])));
+            }
+        }
+    }
+}
+
 /// Overwrites through one checked handle, truncates, renames randomly and deletes.
 /// Refuses: anything that is no longer the listed object (ID, size, time), hard links (other names
 /// would keep the data), links/reparse points (handled as the link itself, never the target).
@@ -262,34 +305,20 @@ pub enum ShredSkip {
 pub fn shred_checked(r: &FileRec, passes: Passes, streams: bool) -> Result<u64, ShredSkip> {
     let fail = |x: String| ShredSkip::Failed(x);
     let open = || open_no_follow(&r.path, true);
+    let mut restore = None;
     let mut f = match open() {
         Ok(f) => f,
         Err(x) if x.kind() == std::io::ErrorKind::PermissionDenied => {
-            // read-only attribute: check identity first, then clear it
-            let ro = open_no_follow(&r.path, false).map_err(|x| fail(x.to_string()))?;
-            let id = file_id(&ro).map_err(|x| fail(x.to_string()))?;
-            if id.vol != r.id.vol || id.idx != r.id.idx || id.special {
-                return Err(ShredSkip::Changed);
-            }
-            let mut perm = ro.metadata().map_err(|x| fail(x.to_string()))?.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            perm.set_readonly(false);
-            drop(ro);
-            fs::set_permissions(&r.path, perm).map_err(|x| fail(x.to_string()))?;
+            let ro = shield_platform::fs::open_attrs(&r.path).map_err(|x| fail(x.to_string()))?;
+            check_original(&ro, r)?;
+            restore = Some(RestorePermissions::for_readonly(ro, &r.path).map_err(|x| fail(x.to_string()))?);
             open().map_err(|x| fail(x.to_string()))?
         }
         Err(x) => return Err(fail(x.to_string())),
     };
-    let id = file_id(&f).map_err(|x| fail(x.to_string()))?;
-    let md = f.metadata().map_err(|x| fail(x.to_string()))?;
-    if id.special || id.vol != r.id.vol || id.idx != r.id.idx || md.len() != r.size || md.modified().ok() != r.mtime {
-        return Err(ShredSkip::Changed);
-    }
-    if id.nlink > 1 {
-        return Err(ShredSkip::HardLink);
-    }
+    check_original(&f, r)?;
     let n_streams = if streams { crate::ads::overwrite_streams(&r.path, passes).map_err(fail)? } else { 0 };
-    overwrite(&mut f, 0, md.len(), passes.patterns(), true).map_err(fail)?;
+    overwrite(&mut f, 0, r.size, passes.patterns(), true).map_err(fail)?;
     f.set_len(0).map_err(|x| fail(x.to_string()))?;
     f.sync_all().map_err(|x| fail(x.to_string()))?;
     drop(f);
@@ -297,6 +326,9 @@ pub fn shred_checked(r: &FileRec, passes: Passes, streams: bool) -> Result<u64, 
         Some(m) => fail(m),
         None => ShredSkip::Changed,
     })?;
+    if let Some(mut restore) = restore {
+        restore.original = None;
+    }
     Ok(n_streams)
 }
 
@@ -377,19 +409,29 @@ impl TreeReport {
 /// Opens for writing; a read-only attribute (set by an extracted file's own attributes) is cleared
 /// once and the open retried.
 fn open_for_overwrite(p: &Path) -> std::io::Result<File> {
-    match open_no_follow(p, true) {
+    let file = match open_no_follow(p, true) {
         Err(x) if x.kind() == std::io::ErrorKind::PermissionDenied => {
-            let mut perm = fs::symlink_metadata(p)?.permissions();
-            if !perm.readonly() {
+            let ro = shield_platform::fs::open_attrs(p)?;
+            let id = file_id(&ro)?;
+            if id.special || id.nlink != 1 {
                 return Err(x);
             }
-            #[allow(clippy::permissions_set_readonly_false)]
-            perm.set_readonly(false);
-            fs::set_permissions(p, perm)?;
-            open_no_follow(p, true)
+            let mut restore = RestorePermissions::for_readonly(ro, p)?;
+            let f = open_no_follow(p, true)?;
+            let next = file_id(&f)?;
+            if next.special || next.nlink != 1 || (next.vol, next.idx) != (id.vol, id.idx) {
+                return Err(x);
+            }
+            restore.original = None;
+            return Ok(f);
         }
-        r => r,
+        r => r?,
+    };
+    let id = file_id(&file)?;
+    if id.special || id.nlink != 1 {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
     }
+    Ok(file)
 }
 
 /// Overwrites one file with zeros and truncates it. Every error is returned.

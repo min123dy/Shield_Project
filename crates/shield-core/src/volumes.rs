@@ -166,14 +166,12 @@ impl Input {
         if !self.split {
             return crate::ads::propagate(&self.base, items, strict);
         }
-        let mut warning = None;
+        let mut marks = shield_platform::fs::DownloadMarks::default();
         for i in 1..=self.count {
             check_cancel()?;
-            if let Some(w) = crate::ads::propagate(&part(&self.base, i), items, strict)? {
-                warning = Some(w);
-            }
+            marks.include(&part(&self.base, i));
         }
-        Ok(warning)
+        crate::ads::check_mark_result(marks.apply(items), strict)
     }
 }
 
@@ -281,8 +279,16 @@ mod tests {
         assert!(dec(&mid, &out, &c).is_err());
         assert_eq!(fs::read_dir(&out).unwrap().count(), 0);
         fs::write(&mid, saved).unwrap();
+        #[cfg(windows)]
+        for (i, zone) in [(1, 3), (2, 4), (3, 0)] {
+            let mut stream = part(&dst, i).into_os_string();
+            stream.push(":Zone.Identifier");
+            fs::write(PathBuf::from(stream), format!("[ZoneTransfer]\r\nZoneId={zone}\r\n")).unwrap();
+        }
         dec(&mid, &out, &c).unwrap();
         assert_eq!(fs::read(out.join("photo.zip")).unwrap(), data);
+        #[cfg(windows)]
+        assert_eq!(shield_platform::fs::read_zone(&out.join("photo.zip")).unwrap(), b"[ZoneTransfer]\r\nZoneId=4\r\n");
         let _ = fs::remove_dir_all(dir);
     }
 }

@@ -46,7 +46,7 @@ impl MgrApp {
                 if ui.button(t("m.enc_window")).on_hover_text(t("m.enc_window_hover")).clicked() {
                     self.launch_enc_window();
                 }
-                self.sh.updater.badge(ui);
+                self.sh.updater.top_button(ui);
             });
         });
         if self.tab != MTab::Files {
@@ -246,11 +246,11 @@ impl MgrApp {
         advanced(ui, "mgr_adv", |ui| {
             ui.horizontal(|ui| {
                 ui.label(t("m.add_compression"));
-                egui::ComboBox::from_id_source("mstrength").selected_text(self.sh.set.strength.label()).show_ui(ui, |ui| {
+                ui.add_enabled_ui(!self.sh.encryption_locked(), |ui| egui::ComboBox::from_id_source("mstrength").selected_text(self.sh.set.strength.label()).show_ui(ui, |ui| {
                     for s in Strength::ALL {
                         ui.selectable_value(&mut self.sh.set.strength, s, s.label());
                     }
-                });
+                }));
                 ui.checkbox(&mut self.shred_added, t("m.shred_added"));
             });
         });

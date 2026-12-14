@@ -45,6 +45,7 @@ pub enum Start {
     /// `dropped`: items of a file manager selection that could not be used (shown, review F).
     Encrypt { items: Vec<PathBuf>, dropped: usize },
     Decrypt(Option<PathBuf>),
+    DecryptMany(Vec<PathBuf>),
     /// File manager; with a .shd it opens the unlock screen.
     Explorer(Option<PathBuf>),
     /// "Open in SHIELD" (3.1.0 #14): the unlock screen for this file, whatever its name. Not a
@@ -57,12 +58,20 @@ pub enum Start {
     Wipe { items: Vec<PathBuf>, dropped: usize },
 }
 
+impl Start {
+    /// Preserve all paths passed by a file manager or the console.
+    pub fn decrypt(mut paths: Vec<PathBuf>) -> Self {
+        if paths.len() > 1 { Self::DecryptMany(paths) } else { Self::Decrypt(paths.pop()) }
+    }
+}
+
 /// File manager / command line items made absolute (`spool::normalize_arg`, relative to the
 /// current folder); the second value counts what could not be used.
 pub fn absolute_items(items: &[PathBuf]) -> (Vec<PathBuf>, usize) {
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut out = Vec::new();
     let mut dropped = 0;
+    let mut seen = std::collections::HashSet::new();
     for p in items {
         // a name that is not UTF-8 can't be a URI: joined as it is
         let a = match p.to_str() {
@@ -70,7 +79,7 @@ pub fn absolute_items(items: &[PathBuf]) -> (Vec<PathBuf>, usize) {
             None => std::path::absolute(cwd.join(p)).ok(),
         };
         match a {
-            Some(a) if !out.contains(&a) => out.push(a),
+            Some(a) if seen.insert(a.clone()) => out.push(a),
             Some(_) => {}
             None => dropped += 1,
         }
@@ -88,8 +97,8 @@ pub fn parse_args(args: &[String]) -> Start {
     match args.first().map(String::as_str) {
         None => Start::Default,
         Some("--encrypt") | Some("--encrypt-multi") => Start::Encrypt { items: paths, dropped: 0 },
-        Some("--decrypt") => Start::Decrypt(first),
-        Some("--open" | "--manager" | "--explorer") if first.as_deref().and_then(volumes::part_info).is_some() => Start::Decrypt(first),
+        Some("--decrypt") => Start::decrypt(paths),
+        Some("--open" | "--manager" | "--explorer") if first.as_deref().and_then(volumes::part_info).is_some() => Start::decrypt(paths),
         Some("--open") if first.is_some() => Start::Open(first.unwrap_or_default()),
         Some("--manager") | Some("--open") | Some("--explorer") => Start::Explorer(first),
         Some("--settings") => Start::Settings,
@@ -97,6 +106,7 @@ pub fn parse_args(args: &[String]) -> Start {
         Some(p) if !p.starts_with("--") && args.len() == 1 && volumes::part_info(std::path::Path::new(p)).is_some() => Start::Decrypt(Some(p.into())),
         // a .shd given without a flag (e.g. "open with") goes to the file manager
         Some(p) if !p.starts_with("--") && args.len() == 1 && std::path::Path::new(p).extension().is_some_and(|x| x.eq_ignore_ascii_case("shd")) => Start::Explorer(Some(PathBuf::from(p))),
+        Some(p) if !p.starts_with("--") && args.iter().all(|s| batch::container_name(std::path::Path::new(s))) => Start::decrypt(args.iter().map(PathBuf::from).collect()),
         Some(p) if !p.starts_with("--") => Start::Encrypt { items: args.iter().map(PathBuf::from).collect(), dropped: 0 },
         _ => Start::Default,
     }
@@ -182,6 +192,7 @@ mod tests {
         assert_eq!(s(&["--encrypt", "a.txt"]), Start::Encrypt { items: vec!["a.txt".into()], dropped: 0 });
         assert_eq!(s(&["--encrypt-multi", "a", "b"]), Start::Encrypt { items: vec!["a".into(), "b".into()], dropped: 0 });
         assert_eq!(s(&["--decrypt", "a.shd"]), Start::Decrypt(Some("a.shd".into())));
+        assert_eq!(s(&["--decrypt", "--", "a.shd", "b.shd.000002"]), Start::DecryptMany(vec!["a.shd".into(), "b.shd.000002".into()]));
         assert_eq!(s(&["--open", "a.shd"]), Start::Open("a.shd".into()));
         // 3.1.0 #14: any name, no extension assumed; without a path it is the file manager
         assert_eq!(s(&["--open", "photo.jpg"]), Start::Open("photo.jpg".into()));

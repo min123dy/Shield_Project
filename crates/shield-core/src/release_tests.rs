@@ -507,6 +507,23 @@ fn release_manifest_and_asset_names_are_unchanged() {
     assert_eq!(crate::update::package_name(crate::update::Version(3, 1, 0), "msi").as_deref(), Some("Shield_v3.1.0_x64.msi"));
 }
 
+#[test]
+fn split_outputs_are_excluded_from_both_source_archives() {
+    for script in ["build.sh", "build.ps1"] {
+        let body = read(script);
+        assert!(body.contains(r"(?i)\.shd\.[0-9]{6}$"), "{script}");
+    }
+    assert!(read(".gitignore").contains("*.[sS][hH][dD].[0-9][0-9][0-9][0-9][0-9][0-9]"));
+}
+
+#[test]
+fn appimage_retains_binary_signatures_and_pins_its_launcher() {
+    let sh = read("build.sh");
+    assert!(sh.contains(r#"install -m 0644 "$bindir/shield.sig" "$bindir/shield-gui.sig" "$tree/usr/bin/""#));
+    assert!(!sh.contains(r#"rm -f "$a/usr/bin/"*.sig"#));
+    assert!(sh.contains(r#"exec 9<"$APPIMAGE""#));
+}
+
 /// 3.1.0 (found while running the stages): under `set -e` an EXIT trap whose last command is a
 /// false `[ ... ] && ...` turns the script's exit status into 1, so every unsigned build.sh run
 /// "failed". The trap function has to end with `return 0`.

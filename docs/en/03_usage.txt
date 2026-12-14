@@ -1,10 +1,10 @@
-SHIELD 3.4.0 - Usage and safety notes
+SHIELD 3.4.1 - Usage and safety notes
 ====================================
 
 This file opens again from "Shield user guide" in the Start menu and as "usage.txt" in the install folder
 (Linux: /usr/share/doc/shield). The 'Guide' tab of both windows has the essentials. 한국어: docs\03_사용_방법.txt
 
-Quick start for 3.4.0
+Quick start for 3.4.1
 ---------------------
 - Choose a length and character classes in the generator. Reveal and save the password separately.
   In an interactive terminal run shield generate --length 32 --sets ulds
@@ -21,11 +21,11 @@ Quick start for 3.4.0
 
 0. Installing and upgrading
 ---------------------------
-- Windows: Shield_v3.4.0_x64.msi. Read the notes on the first page, tick the box, [Install]. Older versions are
+- Windows: Shield_v3.4.1_x64.msi. Read the notes on the first page, tick the box, [Install]. Older versions are
   upgraded. The install folder is added to PATH, so the shield command works in a new terminal.
-- Linux: sudo apt install ./shield_v3.4.0_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
-  Without installing: chmod +x Shield_v3.4.0_x86_64.AppImage and run it, or the console-only
-  shield-console_v3.4.0_linux_x64.
+- Linux: sudo apt install ./shield_v3.4.1_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
+  Without installing: chmod +x Shield_v3.4.1_x86_64.AppImage and run it, or the console-only
+  shield-console_v3.4.1_linux_x64.
 - 3.0 uses the 2.x file format and opens 2.x containers. The 1.x format is not opened.
 - Verify downloads first: gpg --verify <file>.sig <file>, or with an installed Shield
   shield verify <file> <file>.sig --key <key.asc>. Compare the key fingerprint with the one the developer
@@ -183,12 +183,16 @@ Categories: General / Security / Encryption / File manager / Updates. Changes ap
   passes, update mode, auto-lock time, lock on minimize and lock on focus loss, password [Show], clipboard clearing,
   strict mode. Removing the settings password returns the protected items to their defaults (only the defaults are
   kept without a password).
-- If settings.toml is edited outside Shield, the MAC no longer matches: protected items go back to safe defaults, the
-  settings password is dropped and a warning is shown. Deleting the auth lines together with settings.key does the
-  same (defaults + warning). A 2.x settings file (no settings password existed) only has its protected items set to
-  the defaults, without a warning.
-- Forgotten settings password (recovery): "Delete settings file" under General (or delete settings.toml and
-  settings.key by hand) -> everything returns to the safe defaults and a new settings password can be created.
+- In Settings > Security, create a settings password and enable the optional encryption defaults lock.
+  It covers compression, default PIM, key file size, source deletion default and output naming.
+  Lock the settings again to check that the encryption page is read-only.
+- A separate per-profile record in Shield-Guards detects a changed or rolled-back settings and key pair.
+  Use the original settings password to recover safe defaults. Review PIM and the other defaults afterwards.
+  Keep the actual PIM and key files for existing containers. A settings password cannot open a container.
+- If the record is missing or damaged, restore a consistent backup of the settings, key and record.
+  The record lives in %LOCALAPPDATA%\Shield-Guards or usually ~/.local/share/Shield-Guards on Linux.
+  Portable settings also depend on the OS account and path. Remove the settings password in the app
+  before moving a protected profile and re-enable it afterwards.
   Containers are not affected. Location: Windows %LOCALAPPDATA%\Shield, Linux $XDG_CONFIG_HOME/shield (usually
   ~/.config/shield), portable: Shield_data.
   Linux (3.1.0 final): with neither HOME nor XDG_CONFIG_HOME set, settings are not written (no other place is used
@@ -257,7 +261,7 @@ Categories: General / Security / Encryption / File manager / Updates. Changes ap
   shield wipe folder/ -r --confirm-token <token> --i-understand-irreversible   for scripts (only for the same plan)
   shield gui [encrypt|decrypt|explorer|settings|open <c>]
 - Passwords are read without echo (not even the length). Ctrl+U clears, Esc / Ctrl+C cancel.
-- --reveal: input is shown on a separate screen; after Enter that screen and the scrollback are cleared.
+- --reveal requires display permission and terminal input and stderr. Recordings may retain what you type.
 - --password <value> --allow-arg-secrets: only when allowed in the settings, warned every time. The command line is
   visible to other programs (Task Manager, ps, shell history): not recommended. Passwords are never taken from
   environment variables, files or pipes.

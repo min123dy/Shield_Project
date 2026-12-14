@@ -78,19 +78,18 @@ fn target_card(ui: &mut egui::Ui, sel: &Option<PathBuf>, recent: &[PathBuf], pic
 /// The editable list of items to encrypt (3.0 §5). Returns newly picked paths.
 fn items_card(ui: &mut egui::Ui, items: &mut Vec<PathBuf>, bundle: &mut bool, recursive: bool) -> Vec<PathBuf> {
     let mut remove = None;
-    let mut total = 0u64;
+    let total = (items.len() <= 32).then(|| items.iter().filter_map(|p| std::fs::symlink_metadata(p).ok())
+        .filter(|m| m.is_file()).fold(0u64, |sum, m| sum.saturating_add(m.len())));
     if items.is_empty() {
         hint(ui, t("v.nothing_selected"));
     }
-    egui::ScrollArea::vertical().id_source("items").max_height(150.0).show(ui, |ui| {
-        for (i, p) in items.iter().enumerate() {
+    egui::ScrollArea::vertical().id_source("items").max_height(150.0).show_rows(ui, ui.spacing().interact_size.y, items.len(), |ui, rows| {
+        for i in rows {
+            let p = &items[i];
             let md = std::fs::symlink_metadata(p).ok();
             let kind = match &md {
                 Some(m) if m.is_dir() => t("v.folder").to_string(),
-                Some(m) => {
-                    total += m.len();
-                    human(m.len())
-                }
+                Some(m) => human(m.len()),
                 None => t("v.not_found").to_string(),
             };
             ui.horizontal(|ui| {
@@ -120,7 +119,11 @@ fn items_card(ui: &mut egui::Ui, items: &mut Vec<PathBuf>, bundle: &mut bool, re
         }
     });
     if items.len() > 1 {
-        hint(ui, tf("multi.count", &[&items.len(), &human(total)]));
+        let summary = match total {
+            Some(bytes) => tf("multi.count", &[&items.len(), &human(bytes)]),
+            None => tf("batch.files", &[&items.len()]),
+        };
+        hint(ui, summary);
         if !recursive {
             ui.horizontal_wrapped(|ui| {
                 ui.radio_value(bundle, true, t("multi.bundle"));
@@ -138,10 +141,24 @@ fn kf_only_check(ui: &mut egui::Ui, ack: &mut bool) {
 pub fn frame(a: &mut EncApp, ctx: &egui::Context) {
     egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
         ui.add_space(3.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Shield").strong().size(17.0));
-            ui.separator();
-            ui.add_enabled_ui(a.form_enabled(), |ui| {
+        // Reserve only one row for the actions. Let the tabs wrap independently
+        // so that a narrow panel does not take the full height of the window.
+        let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+        ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            let manager = ui.button(t("tab.manager")).on_hover_text(t("v.manager_hover"));
+            if manager.clicked() {
+                a.open_manager(None);
+            }
+            let update = a.sh.updater.top_button(ui);
+            if cfg!(test) {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("top_actions"), (update, manager.rect)));
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.available_width() > 710.0 {
+                    ui.label(RichText::new("Shield").strong().size(17.0));
+                    ui.separator();
+                }
+                ui.set_enabled(a.form_enabled());
                 tabs(
                     ui,
                     &mut a.tab,
@@ -157,12 +174,6 @@ pub fn frame(a: &mut EncApp, ctx: &egui::Context) {
                     ],
                 );
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(t("tab.manager")).on_hover_text(t("v.manager_hover")).clicked() {
-                    a.open_manager(None);
-                }
-                a.sh.updater.badge(ui);
-            });
         });
         ui.add_space(2.0);
     });
@@ -176,12 +187,28 @@ pub fn frame(a: &mut EncApp, ctx: &egui::Context) {
             progress_view(ui, job);
         } else {
             ui.add_enabled_ui(a.form_enabled(), |ui| action_bar(a, ui));
+            if !a.batch_results.entries().is_empty() && ui.button(t("batch.details")).clicked() {
+                a.show_results = true;
+            }
             if status_line(ui, a.sh.ok, &a.sh.status, t("v.drop_hint")) {
                 a.sh.msg(true, t("v.retry_hint"));
             }
         }
         ui.add_space(2.0);
     });
+    if a.show_results {
+        egui::Window::new(t("batch.details")).open(&mut a.show_results).default_width(600.0).show(ctx, |ui| {
+            hint(ui, t("batch.detail_hint"));
+            let results = a.batch_results.entries();
+            egui::ScrollArea::both().max_height(350.0).show_rows(ui, ui.spacing().interact_size.y, results.len(), |ui, rows| {
+                for i in rows {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Label::new(&results[i]).wrap(false));
+                    });
+                }
+            });
+        });
+    }
     egui::CentralPanel::default().show(ctx, |ui| {
         let m = leftover_banner(ui, &mut a.sh.leftovers);
         a.sh.apply_msg(m);
@@ -236,6 +263,7 @@ fn view_encrypt(a: &mut EncApp, ui: &mut egui::Ui) {
     let (mut picked, mut msg) = (Vec::new(), None);
     let allow = a.sh.set.allow_reveal;
     let dpim = a.sh.set.default_pim;
+    let locked = a.sh.encryption_locked();
     columns(
         ui,
         |ui| {
@@ -268,10 +296,23 @@ fn view_encrypt(a: &mut EncApp, ui: &mut egui::Ui) {
                 }
                 if a.split || a.recursive {
                     hint(ui, t("batch.keep"));
-                } else if ui.checkbox(&mut a.sh.set.shred_default, t("v.shred")).changed() {
-                    a.shred_ack = false;
+                } else if locked {
+                    // Lock persistent preferences, never force removal of a user's original.
+                    let mut shred = a.sh.set.shred_default && !a.keep_original;
+                    if ui.add_enabled(a.sh.set.shred_default, egui::Checkbox::new(&mut shred, t("v.shred"))).changed() {
+                        a.keep_original = !shred;
+                        a.shred_ack = false;
+                    }
+                    hint(ui, t("set.enc_locked"));
+                } else {
+                    let mut shred = a.sh.set.shred_default && !a.keep_original;
+                    if ui.checkbox(&mut shred, t("v.shred")).changed() {
+                        a.sh.set.shred_default = shred;
+                        a.keep_original = false;
+                        a.shred_ack = false;
+                    }
                 }
-                if !a.recursive && !a.split && a.sh.set.shred_default {
+                if !a.recursive && !a.split && a.sh.set.shred_default && !a.keep_original {
                     ui.checkbox(&mut a.shred_ack, RichText::new(t("v.shred_ack")).color(pal().err));
                     passes_picker(ui, &mut a.passes);
                     warn(ui, t("v.shred_limits"));
@@ -281,16 +322,16 @@ fn view_encrypt(a: &mut EncApp, ui: &mut egui::Ui) {
                     warn(ui, t("v.serpent_hint"));
                 }
                 advanced(ui, "enc_adv", |ui| {
-                    ui.horizontal(|ui| {
+                    ui.add_enabled_ui(!locked, |ui| ui.horizontal(|ui| {
                         ui.label(t("v.compression"));
                         egui::ComboBox::from_id_source("strength").selected_text(a.sh.set.strength.label()).show_ui(ui, |ui| {
                             for s in Strength::ALL {
                                 ui.selectable_value(&mut a.sh.set.strength, s, s.label());
                             }
                         });
-                    });
+                    }));
                     hint(ui, t("v.compression_hint"));
-                    if !a.recursive && !a.split && a.sh.set.shred_default {
+                    if !a.recursive && !a.split && a.sh.set.shred_default && !a.keep_original {
                         ui.checkbox(&mut a.sh.set.ui.wipe_free_after, t("v.wipe_after"));
                         ui.checkbox(&mut a.sh.set.ui.include_streams, t("v.include_streams"));
                         hint(ui, t("v.shred_hint"));
@@ -312,7 +353,7 @@ fn view_encrypt(a: &mut EncApp, ui: &mut egui::Ui) {
                 }
             });
             section(ui, t("v.s_keyfiles"), |ui| {
-                msg = keyfile_list(ui, &mut a.keyfiles, Some(&mut a.sh.set.keyfile_kib));
+                msg = keyfile_list(ui, &mut a.keyfiles, Some((&mut a.sh.set.keyfile_kib, locked)));
                 if a.pw.is_empty() && !a.keyfiles.is_empty() {
                     kf_only_check(ui, &mut a.kf_only_ack);
                 }
@@ -321,11 +362,7 @@ fn view_encrypt(a: &mut EncApp, ui: &mut egui::Ui) {
             memory_warnings(ui);
         },
     );
-    for p in picked {
-        if !a.items.contains(&p) {
-            a.items.push(p);
-        }
-    }
+    a.add_items(picked, false);
     a.sh.apply_msg(msg);
 }
 
@@ -344,8 +381,14 @@ fn view_decrypt(a: &mut EncApp, ui: &mut egui::Ui) {
                     hint(ui, t("v.nothing_selected"));
                 } else {
                     hint(ui, tf("batch.files", &[&(1 + a.more.len())]));
-                    egui::ScrollArea::vertical().id_source("decrypt_items").max_height(145.0).show(ui, |ui| {
-                        for (i, p) in a.selected.iter().chain(&a.more).enumerate() {
+                    egui::ScrollArea::vertical().id_source("decrypt_items").max_height(145.0).show_rows(ui, ui.spacing().interact_size.y, 1 + a.more.len(), |ui, rows| {
+                        for i in rows {
+                            let p = if i == 0 {
+                                let Some(p) = &a.selected else { continue };
+                                p
+                            } else {
+                                &a.more[i - 1]
+                            };
                             ui.horizontal(|ui| {
                                 if ui.small_button("\u{00D7}").on_hover_text(t("multi.remove")).clicked() {
                                     remove = Some(i);
@@ -412,9 +455,7 @@ fn view_decrypt(a: &mut EncApp, ui: &mut egui::Ui) {
             memory_warnings(ui);
         },
     );
-    for p in picked {
-        a.add_decrypt(p);
-    }
+    a.add_items(picked, true);
     a.sh.apply_msg(msg);
     if let Some(p) = mgr {
         a.open_manager(Some(&p));
@@ -427,6 +468,7 @@ fn view_rekey(a: &mut EncApp, ui: &mut egui::Ui) {
     let (mut picked, mut m1, mut m2) = (None, None, None);
     let allow = a.sh.set.allow_reveal;
     let dpim = a.sh.set.default_pim;
+    let locked = a.sh.encryption_locked();
     // The method sits above the columns in a compact form so it is visible at the default
     // window size without scrolling; the other method's explanation is on hover.
     let method = section(ui, t("v.s_method"), |ui| {
@@ -466,7 +508,7 @@ fn view_rekey(a: &mut EncApp, ui: &mut egui::Ui) {
                     let pim = if a.new_custom_pim { a.new_pim } else { dpim }.min(crate::format::MAX_PIM);
                     password_report(ui, &crate::enc_app::new_cred_check(&a.new_pw, &a.new_pw2, pim, &a.new_keyfiles));
                 }
-                m2 = keyfile_list(ui, &mut a.new_keyfiles, Some(&mut a.sh.set.keyfile_kib));
+                m2 = keyfile_list(ui, &mut a.new_keyfiles, Some((&mut a.sh.set.keyfile_kib, locked)));
                 if a.new_pw.is_empty() && !a.new_keyfiles.is_empty() {
                     kf_only_check(ui, &mut a.new_kf_only_ack);
                 }

@@ -105,6 +105,9 @@ impl Shell {
         if !issues.is_empty() {
             sh.msg(false, tf("set.load_issues", &[&issues.join(", ")]));
         }
+        if sh.set.tampered && sh.set.auth.is_some() {
+            sh.msg(false, t("set.guard_failed"));
+        }
         if let Some(e) = sh.set.data_error.clone() {
             sh.msg(false, e);
         }
@@ -122,13 +125,23 @@ impl Shell {
         }
     }
 
+    pub fn encryption_locked(&self) -> bool {
+        (self.set.protect_encryption && self.unlocked.is_none()) || self.set.data_error.is_some()
+    }
+
     pub fn reset_preferences(&mut self, category: Option<Category>) {
+        if category == Some(Category::Encryption) && self.encryption_locked() {
+            self.msg(false, t("set.enc_locked"));
+            return;
+        }
         let mut next = Settings::default();
         if let Some(c) = category {
             next = self.set.clone();
             next.reset(c);
         }
         if self.unlocked.is_none() {
+            next.tampered = self.set.tampered;
+            next.data_error.clone_from(&self.set.data_error);
             next.copy_protected_from(&self.set.file_view());
         } else {
             next.auth.clone_from(&self.set.auth);
@@ -154,6 +167,10 @@ impl Shell {
         let disk = Settings::load_from(&self.settings_file);
         self.saved.copy_protected_from(&disk);
         self.set.copy_protected_from(&disk);
+        self.set.tampered = disk.tampered;
+        self.saved.tampered = disk.tampered;
+        self.set.data_error.clone_from(&disk.data_error);
+        self.saved.data_error = disk.data_error;
         self.set.apply_entropy();
         crate::entropy::set_mouse_enabled(self.set.mouse_entropy);
     }
@@ -212,6 +229,12 @@ impl Shell {
     /// Writes changed settings (3.0.0 §3): at once for settings, after a short pause for UI
     /// state (window position, tab options), and always when the window closes.
     fn save_if_needed(&mut self, ctx: &egui::Context, now: bool) {
+        // Window position and other incidental writes must not interrupt
+        // recovery, clear its password field or overwrite evidence of replacement.
+        if self.set.tampered && self.set.auth.is_some() && self.unlocked.is_none() {
+            self.dirty_since = None;
+            return;
+        }
         let mine = self.set.file_view();
         if mine == self.saved.file_view() || self.save_failed.as_ref() == Some(&mine) {
             self.dirty_since = None;

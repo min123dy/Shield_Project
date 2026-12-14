@@ -104,6 +104,8 @@ pub struct Settings {
     /// Secure delete (tab, `shield wipe`) asks for the settings password before it deletes, when a
     /// settings password is set. On by default; switching it off is a protected change.
     pub wipe_needs_pw: bool,
+    /// Require the settings password to change persisted encryption defaults.
+    pub protect_encryption: bool,
     /// Settings password (salt, verifier); None = no password set.
     pub auth: Option<crate::settings_auth::Auth>,
     /// Runtime only: the protected values failed the MAC check at load and were reset.
@@ -174,6 +176,7 @@ impl Default for Settings {
             update: UpdateMode::Off,
             shred_passes: crate::wipe::Passes::Seven,
             wipe_needs_pw: true,
+            protect_encryption: false,
             auth: None,
             tampered: false,
             strength: crate::compress::Strength::Auto,
@@ -341,6 +344,10 @@ impl Settings {
         (self.auto_lock_min, self.lock_on_minimize, self.allow_reveal, self.clipboard_clear) = (d.auto_lock_min, d.lock_on_minimize, d.allow_reveal, d.clipboard_clear);
         self.lock_on_focus_loss = d.lock_on_focus_loss;
         self.wipe_needs_pw = d.wipe_needs_pw;
+        if self.protect_encryption {
+            self.reset(Category::Encryption);
+        }
+        self.protect_encryption = false;
         self.entropy_disabled.clear();
     }
 
@@ -361,6 +368,11 @@ impl Settings {
         (self.auto_lock_min, self.lock_on_minimize, self.allow_reveal, self.clipboard_clear) = (o.auto_lock_min, o.lock_on_minimize, o.allow_reveal, o.clipboard_clear);
         self.lock_on_focus_loss = o.lock_on_focus_loss;
         self.wipe_needs_pw = o.wipe_needs_pw;
+        if o.protect_encryption || self.protect_encryption {
+            (self.strength, self.default_pim, self.keyfile_kib) = (o.strength, o.default_pim, o.keyfile_kib);
+            (self.shred_default, self.naming) = (o.shred_default, o.naming);
+        }
+        self.protect_encryption = o.protect_encryption;
         self.entropy_disabled.clone_from(&o.entropy_disabled);
         self.auth.clone_from(&o.auth);
     }
@@ -372,6 +384,10 @@ impl Settings {
     /// MACs and comparisons.
     pub fn mac_text(&self) -> String {
         let mut s = self.protected_text();
+        if self.protect_encryption {
+            s.push_str(&format!("protect_encryption=true\nstrength={}\ndefault_pim={}\nkeyfile_kib={}\nshred_default={}\nnaming={}\n",
+                strength_code(self.strength), self.default_pim, self.keyfile_kib, self.shred_default, self.naming.code()));
+        }
         if !self.wipe_needs_pw {
             s.push_str("wipe_needs_settings_pw=false\n");
         }
@@ -432,6 +448,7 @@ impl Settings {
             ("update", q(self.update.code())),
             ("shred_passes", self.shred_passes.count().to_string()),
             ("wipe_needs_settings_pw", b(self.wipe_needs_pw).into()),
+            ("protect_encryption", b(self.protect_encryption).into()),
             ("strength", q(strength_code(self.strength))),
             ("default_pim", self.default_pim.to_string()),
             ("keyfile_kib", self.keyfile_kib.to_string()),
@@ -449,6 +466,7 @@ impl Settings {
         }
         if let Some(a) = &self.auth {
             s += &a.to_toml();
+            s += "auth_guard = 1\n";
         }
         s
     }
@@ -510,6 +528,7 @@ impl Settings {
                     crate::settings_auth::Auth::parse_line(&mut s.auth, k, sv);
                     true
                 }
+                "protect_encryption" => put(&mut s.protect_encryption, bv),
                 "strength" => put(&mut s.strength, strength_parse(sv)),
                 "default_pim" => put(&mut s.default_pim, nv.filter(|n| *n <= crate::format::MAX_PIM)),
                 "keyfile_kib" => put(&mut s.keyfile_kib, nv.filter(|n| (1..=crate::keyfile::KF_MAX_KIB).contains(n))),
@@ -532,9 +551,26 @@ impl Settings {
     /// Reads the file and checks the MAC of the protected values (`settings_auth::check`). A file
     /// that exists but can't be used gives the defaults with a `load_issues` entry.
     pub fn load_from(p: &Path) -> Settings {
-        Self::read_from(p).unwrap_or_else(|_| {
+        let load = || -> Result<Self, String> {
+            let s = Self::read_from(p)?;
+            // Upgrade a valid legacy profile exactly once, under the same writer lock.
+            if s.auth.is_some() && !s.tampered && crate::settings_auth::needs_guard(p)? {
+                let _guard = lock_settings(p)?;
+                let current = Self::read_from(p)?;
+                if current.auth.is_some() && !current.tampered && crate::settings_auth::needs_guard(p)? {
+                    crate::settings_auth::enroll(&current, p)?;
+                }
+                return Ok(current);
+            }
+            Ok(s)
+        };
+        load().unwrap_or_else(|_| {
             let mut damaged = Settings { load_issues: vec![FILE.into()], ..Default::default() };
             crate::settings_auth::check(&mut damaged, p, false);
+            damaged.data_error = Some(crate::i18n::t("set.guard_failed").into());
+            damaged.tampered = true;
+            damaged.protect_encryption = true;
+            damaged.allow_reveal = false;
             damaged
         })
     }
@@ -543,6 +579,7 @@ impl Settings {
     // couldn't be read (e.g. a temporary permissions failure). Use the same MAC policy for both.
     pub(crate) fn read_from(p: &Path) -> Result<Settings, String> {
         let mut legacy = false;
+        let mut expects_guard = false;
         // 3.1.0 review 3: the size limit applies to the open handle and to the read itself
         // 3.1.0 final (review D): on Linux a settings file another user owns or may write is not used
         let read = shield_platform::bounded::open_read(p).and_then(|f| {
@@ -556,12 +593,14 @@ impl Settings {
             Ok(b) => {
                 let text = std::str::from_utf8(&b).map_err(|x| crate::i18n::tf("set.save_failed", &[&x]))?;
                 legacy = file_schema(text).is_some_and(|v| v < SCHEMA);
+                expects_guard = text.lines().any(|l| l.trim_start().starts_with("auth_guard"));
                 Settings::from_toml(text)
             }
             Err(x) if x.kind() == std::io::ErrorKind::NotFound => Settings::default(),
             Err(x) => return Err(crate::i18n::tf("set.save_failed", &[&x])),
         };
         crate::settings_auth::check(&mut s, p, legacy);
+        crate::settings_auth::check_guard(&mut s, p, expects_guard)?;
         Ok(s)
     }
 
@@ -630,7 +669,7 @@ impl Settings {
             f.write_all(self.to_toml().as_bytes())?;
             f.sync_all()?;
             drop(f);
-            crate::sysinfo::rename_replace(&tmp, p)
+            replace_preference(&tmp, p)
         })();
         if r.is_err() {
             let _ = std::fs::remove_file(&tmp);
@@ -671,6 +710,19 @@ fn usable_path(p: &Path) -> Result<(), String> {
     } else {
         Err(crate::i18n::t("set.no_save_dir").into())
     }
+}
+
+pub(crate) fn replace_preference(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    // On Windows a file indexer may briefly hold a non-delete-sharing handle.
+    for wait_ms in [15, 35, 80, 150] {
+        match crate::sysinfo::rename_replace(tmp, dst) {
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+            }
+            result => return result,
+        }
+    }
+    crate::sysinfo::rename_replace(tmp, dst)
 }
 
 fn lock_settings(p: &Path) -> Result<crate::lock::FileLock, String> {
@@ -780,7 +832,8 @@ pub fn delete_file_with(p: &Path, unlocked: Option<&crate::settings_auth::Unlock
         Err(x) if x.kind() == std::io::ErrorKind::NotFound => {}
         Err(x) => return Err(x.to_string()),
     }
-    crate::settings_auth::remove_key(p)
+    crate::settings_auth::remove_key(p)?;
+    crate::settings_auth::remove_guard(p)
 }
 
 #[cfg(test)]

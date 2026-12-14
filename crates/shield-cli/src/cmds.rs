@@ -162,6 +162,7 @@ pub fn encrypt(cx: &mut Ctx) -> R {
     }
     o.keyfiles = s.keyfiles.clone();
     let mut done = vec![];
+    let mut messages = Vec::new();
     let jobs: Vec<(Vec<PathBuf>, PathBuf)> = if separate { items.iter().cloned().map(|i| vec![i]).zip(outs).collect() } else { vec![(items.clone(), outs[0].clone())] };
     for (src, dst) in jobs {
         let r = run(cx, || {
@@ -173,6 +174,9 @@ pub fn encrypt(cx: &mut Ctx) -> R {
         match r {
             Ok(m) => {
                 cx.o.info(&m);
+                if cx.o.json {
+                    messages.push(m);
+                }
                 let output = if split_bytes.is_some() { crate::volumes::first(&dst) } else { dst };
                 done.push(output.display().to_string());
             }
@@ -181,6 +185,7 @@ pub fn encrypt(cx: &mut Ctx) -> R {
                 if !done.is_empty() {
                     lines.push(tf("multi.done", &[&done.len(), &items.len()]));
                     lines.push(tf("cli.encrypted", &[&done.join(", ")]));
+                    lines.extend(messages);
                 }
                 if crate::i18n::has_code(&e, engine::C_ADS) {
                     lines.push(t("cli.ads_hint").into());
@@ -191,7 +196,7 @@ pub fn encrypt(cx: &mut Ctx) -> R {
             }
         }
     }
-    cx.o.result(&tf("cli.encrypted", &[&done.join(", ")]), json!({ "containers": done }));
+    cx.o.result(&tf("cli.encrypted", &[&done.join(", ")]), json!({ "containers": done, "messages": messages }));
     Ok(())
 }
 
@@ -207,6 +212,7 @@ pub fn decrypt(cx: &mut Ctx) -> R {
     let inputs = run(cx, || crate::batch::collect(&paths(&cx.a.items), cx.a.has("recursive"), false))?;
     let s = cx.existing()?;
     let mut completed = Vec::new();
+    let mut messages = Vec::new();
     for src in &inputs {
         let outdir = dir.clone().unwrap_or_else(|| engine::parent_dir(src));
         let r = run(cx, || {
@@ -218,7 +224,8 @@ pub fn decrypt(cx: &mut Ctx) -> R {
         });
         let (path, msg) = r.map_err(|err| {
             if inputs.len() == 1 { err } else {
-                format!("{} · {}\n{}: {err}", tf("multi.done", &[&completed.len(), &inputs.len()]), t("batch.saved"), crate::archive::display_name(&src.display().to_string()))
+                let prior = if messages.is_empty() { String::new() } else { format!("{}\n", messages.join("\n")) };
+                format!("{prior}{} · {}\n{}: {err}", tf("multi.done", &[&completed.len(), &inputs.len()]), t("batch.saved"), crate::archive::display_name(&src.display().to_string()))
             }
         })?;
         if inputs.len() == 1 {
@@ -227,9 +234,12 @@ pub fn decrypt(cx: &mut Ctx) -> R {
             return Ok(());
         }
         cx.o.info(&msg);
+        if cx.o.json {
+            messages.push(msg);
+        }
         completed.push(path.display().to_string());
     }
-    let data = if check { json!({ "verified": completed }) } else { json!({ "paths": completed }) };
+    let data = if check { json!({ "verified": completed, "messages": messages }) } else { json!({ "paths": completed, "messages": messages }) };
     cx.o.result(&tf("multi.done", &[&completed.len(), &inputs.len()]), data);
     Ok(())
 }

@@ -358,7 +358,7 @@ try {
         Step "소스 zip"
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
         $zipPath = Join-Path $distDir "Shield_Project_v${version}.zip"
-        $excludeDirs = @('target', 'dist', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '__pycache__', '_unused', '.codex', '.agents', '.aws', '.ssh')
+        $excludeDirs = @('target', 'dist', 'tmp', 'output', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '__pycache__', '_unused', '.codex', '.agents', '.aws', '.ssh')
         $excludeExt = @('.msi', '.wixpdb', '.sig', '.gpg', '.kbx', '.key', '.pem', '.pfx', '.p12', '.zip', '.dll', '.exe', '.so', '.lib', '.pyc', '.shd', '.tmp', '.part')
         # Prune before descending. Even reading a build or test directory can require
         # different permissions. Do not follow symlinks or junctions outside the tree.
@@ -378,6 +378,7 @@ try {
             # test fixtures (.asc / .sig / .shd) are part of the source; other keys and outputs are not
             $fixture = $rel -match '^crates[\\/]shield-core[\\/]tests[\\/]fixtures[\\/]'
             $pubkey = $rel -match '^keys[\\/][^\\/]+\.asc$'
+            $_.Name -notmatch '(?i)\.shd\.[0-9]{6}$' -and
             ($fixture -or $pubkey -or -not ($excludeExt -contains $_.Extension.ToLowerInvariant())) -and
             -not ($_.Extension -eq '.asc' -and -not $fixture -and -not $pubkey) -and -not ($_.Name -like '.env*') -and -not ($_.Name -like '.shd_*')
         }

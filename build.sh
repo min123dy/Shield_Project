@@ -291,11 +291,20 @@ if has appimage; then
     if [ -z "$tool" ]; then
         echo "  appimagetool not found (APPIMAGETOOL=<path>): AppImage skipped" >&2
     else
-        a="$target/AppDir"; rm -rf "$a"; cp -a "$tree" "$a"; rm -f "$a/usr/bin/"*.sig
+        # The inner programs check their own signatures. The signed AppImage
+        # separately authenticates the runtime, launcher and complete payload.
+        a="$target/AppDir"; rm -rf "$a"; cp -a "$tree" "$a"
         cat > "$a/AppRun" <<'EOF'
 #!/bin/sh
 # AppImage entry: `Shield.AppImage` opens the window; `Shield.AppImage cli <command>` runs the console program.
 here=$(dirname "$(readlink -f "$0")")
+# Bind updates to the file present at launch. Never arm an unpacked AppRun
+# with another application's inherited APPIMAGE environment.
+unset SHIELD_APPIMAGE_BOUND
+if [ -n "${APPDIR:-}" ] && [ "$(readlink -f "$APPDIR")" = "$here" ] && [ -f "${APPIMAGE:-}" ]; then
+    exec 9<"$APPIMAGE"
+    export SHIELD_APPIMAGE_BOUND=1
+fi
 if [ "${1:-}" = cli ]; then shift; exec "$here/usr/bin/shield" "$@"; fi
 exec "$here/usr/bin/shield-gui" "$@"
 EOF
@@ -369,7 +378,7 @@ if has zip; then
     python3 - "$ROOT" "$out" <<'EOF'
 import os, re, sys, zipfile
 root, out = sys.argv[1], sys.argv[2]
-skip_dirs = {'target', 'dist', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '__pycache__', '_unused', '.codex', '.agents', '.aws', '.ssh'}
+skip_dirs = {'target', 'dist', 'tmp', 'output', '.git', '.vs', '.vscode', '.idea', '.wix', '.claude', '.claude-flow', '.swarm', '.hive-mind', 'node_modules', '__pycache__', '_unused', '.codex', '.agents', '.aws', '.ssh'}
 skip_ext = {'.msi', '.wixpdb', '.sig', '.gpg', '.kbx', '.key', '.pem', '.pfx', '.p12', '.zip', '.dll', '.exe', '.so', '.lib', '.pyc', '.shd', '.tmp', '.part', '.asc'}
 n = 0
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -383,7 +392,7 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
             rel = os.path.normpath(os.path.join(rel_d, f)).replace(os.sep, '/')
             fixture = rel.startswith('crates/shield-core/tests/fixtures/')
             pubkey = rel.startswith('keys/') and rel.endswith('.asc') and rel.count('/') == 1
-            if f.startswith('.env') or f.startswith('.shd_'):
+            if f.startswith('.env') or f.startswith('.shd_') or re.search(r'(?i)\.shd\.[0-9]{6}$', f):
                 continue
             if os.path.splitext(f)[1].lower() in skip_ext and not (fixture or pubkey):
                 continue

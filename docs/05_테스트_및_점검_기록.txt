@@ -1,3 +1,19 @@
+SHIELD 3.4.1 테스트 및 점검 기록
+================================
+2026-12-14 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --no-fail-fast --workspace --release --locked
+  Windows 406개 통과, 실패 0, 기본 제외 3개
+  Linux   409개 통과, 실패 0, 기본 제외 2개
+두 환경 모두 cargo clippy --workspace --release --locked --all-targets -- -D warnings 통과.
+Nautilus 스크립트 47개 통과. 기본 제외 항목은 샘플 생성과 실제 GitHub 접속 검사,
+Windows의 보조 프로세스 항목입니다. 게시 전 자동 검사 수치입니다.
+설정과 키 동시 교체, 이전 설정 복사, 보호 기록 손상, 암호화 기본값 잠금, 창 너비별 버튼 위치,
+v2·v3 복원, SDK 이전 비밀번호 호환, 임시 파일 권한, 다중 입력 처리 등을 확인했습니다.
+예외 적용 전 RustSec 공지 4건과 유지보수 경고 5건이 남아 있습니다. 기존 정책을 적용한
+cargo audit와 cargo deny는 통과했습니다. 근거와 한계는 13_3.4.1_보안_점검.md에 있습니다.
+
+
 SHIELD 3.4.0 테스트 및 점검 기록
 ================================
 2026-12-13 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64

@@ -126,12 +126,29 @@ fn newer_release_with_all_files_is_offered() {
 }
 
 #[test]
-fn same_older_draft_prerelease_and_odd_tags_are_not_offered() {
-    for (tag, draft, pre) in [("v3.0.0", false, false), ("v2.9.9", false, false), ("v3.0.1-beta", false, false), ("latest", false, false), ("v9.0.0", true, false), ("v9.0.0", false, true)] {
-        let j = api(tag, &[], draft, pre);
+fn same_and_older_stable_releases_are_not_offered() {
+    for tag in ["v3.0.0", "v2.9.9"] {
+        let j = api(tag, &[], false, false);
         assert_eq!(evaluate(&j, "raven", "shield", V, Some("msi")).unwrap(), Check::UpToDate(V), "{tag}");
     }
-    assert!(evaluate("not json", "raven", "shield", V, None).is_err());
+}
+
+#[test]
+fn incomplete_or_unstable_latest_response_cannot_confirm_current_version() {
+    for j in [
+        api("v3.0.1-beta", &[], false, false),
+        api("latest", &[], false, false),
+        api("v9.0.0", &[], true, false),
+        api("v9.0.0", &[], false, true),
+        r#"{"tag_name":"v3.0.0","draft":false,"assets":[]}"#.to_string(),
+        r#"{"tag_name":"v3.0.0","prerelease":false,"assets":[]}"#.to_string(),
+        r#"{"tag_name":"v3.0.0","draft":"false","prerelease":false,"assets":[]}"#.to_string(),
+        r#"{"tag_name":"v3.0.0","draft":false,"prerelease":false}"#.to_string(),
+        r#"{"tag_name":"v3.0.0","draft":false,"prerelease":false,"assets":null}"#.to_string(),
+        "not json".to_string(),
+    ] {
+        assert_eq!(evaluate(&j, "raven", "shield", V, None), Err(msg("upd.bad_answer")), "{j}");
+    }
 }
 
 #[test]

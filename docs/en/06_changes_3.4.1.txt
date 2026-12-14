@@ -1,0 +1,12 @@
+Shield 3.4.1 changes
+
+- Check for updates from the toolbar next to the file manager without enabling automatic checks.
+- Settings > Security offers a password lock for the five encryption defaults.
+- A private record outside the settings folder checks profile replacement and rollback.
+  Existing authenticated profiles are enrolled on a valid load. Control of all account state,
+  including the record, is outside this protection. Container passwords are independent.
+- Private restore permissions on Linux and stricter read-only original handling.
+- Reserve numbered part names and preserve batch diagnostics. Restrict terminal password display.
+- Reject control characters in new SDK passwords, retain legacy SDK recovery.
+- Validate AppImage update targets and internal signatures, reject malformed update responses.
+- Exclude numbered parts from source archives. Existing v2/v3 files and SDK ABI 1 remain compatible.

@@ -129,7 +129,8 @@ fn strip_block(xml: &str) -> String {
 }
 
 pub fn register(exe: &Path) -> PResult<Vec<PathBuf>> {
-    let e = check_exe(exe)?;
+    let launcher = super::install::desktop_program(exe)?;
+    let e = check_exe(&launcher)?;
     let l = labels();
     let f = files()?;
     let mut out = Vec::new();

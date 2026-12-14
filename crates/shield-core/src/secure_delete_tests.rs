@@ -542,6 +542,41 @@ fn with_password(pw: &[u8]) -> Settings {
 }
 
 #[test]
+fn numbered_parts_share_the_readers_lock() {
+    let d = base("part-lock");
+    let first = file(&d.join("download.shd.000001"), b"one");
+    let second = file(&d.join("download.shd.000002"), b"two");
+    let reader = crate::lock::lock_container(&first, crate::lock::Mode::Shared).unwrap();
+    let mut locks = ContainerLocks::default();
+    locks.acquire(&second);
+    locks.acquire(&first);
+    assert!(locks.busy(&first) && locks.busy(&second));
+    assert!(!locks.busy(&d.join("file.txt")));
+    drop(reader);
+    let mut next = ContainerLocks::default();
+    next.acquire(&first);
+    next.acquire(&second);
+    assert!(!next.busy(&first) && !next.busy(&second));
+    assert_eq!(next.0.len(), 1);
+    drop(next);
+    let _ = fs::remove_dir_all(d);
+}
+
+#[test]
+fn damaged_settings_do_not_grant_a_permit() {
+    let blank = Settings::default();
+    for invalid in [
+        Settings { data_error: Some("test".into()), ..Settings::default() },
+        Settings { tampered: true, ..Settings::default() },
+    ] {
+        for (cur, disk) in [(&blank, &invalid), (&invalid, &blank)] {
+            let msg = permit_with(cur, disk, None).unwrap_err();
+            assert!(is_refusal(&msg) && crate::i18n::has_code(&msg, C_SET_PW));
+        }
+    }
+}
+
+#[test]
 fn the_settings_password_is_needed_only_when_set_and_asked_for() {
     let none = Settings::default();
     assert!(none.wipe_needs_pw, "on by default");

@@ -53,6 +53,26 @@ pub enum Pending {
     Shred(ShredAction, Vec<String>),
 }
 
+/// Private to one job and discarded on lock. Preserve successful operations'
+/// diagnostics too (renames, skipped originals and metadata warnings).
+#[derive(Clone, Default)]
+pub(crate) struct BatchLog(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl BatchLog {
+    pub fn record(&self, path: &Path, result: &R<String>) {
+        let message = match result {
+            Ok(s) => format!("\u{25CF} {s}"),
+            Err(e) => format!("\u{00D7} {e}"),
+        };
+        let entry = format!("{} · {message}", crate::archive::display_name(&path.display().to_string()));
+        self.entries().push(entry);
+    }
+
+    pub fn entries(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 pub struct EncApp {
     pub sh: Shell,
     pub tab: Tab,
@@ -78,6 +98,7 @@ pub struct EncApp {
     pub kf_only_ack: bool,
     pub serpent: bool,
     pub shred_ack: bool,
+    pub keep_original: bool,
     /// Overwrite passes for shredding originals and the old data of a full rekey.
     pub passes: Passes,
     pub new_pw: SecretBuf,
@@ -89,6 +110,8 @@ pub struct EncApp {
     /// Any folder on the volume to TRIM / wipe.
     pub disk_drive: Option<PathBuf>,
     pub job: Option<Job<String>>,
+    pub(crate) batch_results: BatchLog,
+    pub show_results: bool,
     pub pending: Option<Pending>,
     pub wipe: crate::wipe_view::WipeTab,
 }
@@ -142,6 +165,7 @@ impl EncApp {
             kf_only_ack: false,
             serpent: false,
             shred_ack: false,
+            keep_original: false,
             passes: crate::ui_prefs::passes_floor(set.ui.enc_passes, set.shred_passes),
             new_pw: SecretBuf::new(),
             new_pw2: SecretBuf::new(),
@@ -151,6 +175,8 @@ impl EncApp {
             new_kf_only_ack: false,
             disk_drive: None,
             job: None,
+            batch_results: BatchLog::default(),
+            show_results: false,
             pending: None,
             wipe: crate::wipe_view::WipeTab::new(set.shred_passes),
             sh: Shell::new(set),
@@ -158,9 +184,7 @@ impl EncApp {
         match start {
             Start::Encrypt { items, dropped } => {
                 a.tab = Tab::Encrypt;
-                for p in items {
-                    a.select(p);
-                }
+                a.add_items(items, false);
                 // review F: unusable items of the file manager selection are counted, not lost
                 if dropped > 0 {
                     a.sh.msg(false, tf("sd.dropped", &[&dropped]));
@@ -171,9 +195,11 @@ impl EncApp {
             }
             Start::Decrypt(p) => {
                 a.tab = Tab::Decrypt;
-                if let Some(p) = p {
-                    a.select(p);
-                }
+                a.add_items(p.into_iter().collect(), true);
+            }
+            Start::DecryptMany(items) => {
+                a.tab = Tab::Decrypt;
+                a.add_items(items, true);
             }
             Start::Wipe { items, dropped } => {
                 a.tab = Tab::Wipe;
@@ -232,6 +258,62 @@ impl EncApp {
         }
     }
 
+    pub fn add_items(&mut self, paths: Vec<PathBuf>, decrypt: bool) {
+        if paths.is_empty() {
+            return;
+        }
+        let mut seen: std::collections::HashSet<_> = if decrypt {
+            self.selected.iter().chain(&self.more).cloned().collect()
+        } else {
+            self.items.iter().cloned().collect()
+        };
+        let mut dropped = 0;
+        for p in paths {
+            if p.as_os_str().is_empty() {
+                dropped += 1;
+            } else if seen.insert(p.clone()) {
+                if self.sh.set.recent_files && !self.recent.contains(&p) {
+                    self.recent.insert(0, p.clone());
+                    self.recent.truncate(8);
+                }
+                if decrypt {
+                    self.dec_tree |= p.is_dir();
+                    if self.selected.is_none() {
+                        self.selected = Some(p);
+                    } else {
+                        self.more.push(p);
+                    }
+                } else {
+                    self.items.push(p);
+                    self.shred_ack = false;
+                }
+            }
+        }
+        if dropped > 0 {
+            self.sh.msg(false, tf("sd.dropped", &[&dropped]));
+        }
+    }
+
+    fn drop_items(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        if matches!(self.tab, Tab::Disk | Tab::Wipe | Tab::Rekey) {
+            for p in paths {
+                self.select(p);
+            }
+            return;
+        }
+        let decrypt = |p: &PathBuf| crate::batch::container_name(p) && p.is_file() || (self.tab == Tab::Decrypt && p.is_dir());
+        let first = decrypt(&paths[0]);
+        if paths.iter().skip(1).any(|p| decrypt(p) != first) {
+            self.sh.msg(false, t("batch.mixed"));
+            return;
+        }
+        self.tab = if first { Tab::Decrypt } else { Tab::Encrypt };
+        self.add_items(paths, first);
+    }
+
     pub fn add_decrypt(&mut self, path: PathBuf) {
         if path.is_dir() {
             self.dec_tree = true;
@@ -252,7 +334,7 @@ impl EncApp {
     }
 
     pub fn shred_enabled(&self) -> bool {
-        self.sh.set.shred_default && !self.recursive && !self.split
+        self.sh.set.shred_default && !self.recursive && !self.split && !self.keep_original
     }
 
     pub fn open_manager(&mut self, p: Option<&Path>) {
@@ -267,7 +349,7 @@ impl EncApp {
     }
 
     pub fn has_secrets(&self) -> bool {
-        !(self.pw.is_empty() && self.pw2.is_empty() && self.new_pw.is_empty() && self.new_pw2.is_empty()) || self.wipe.pw.is_some()
+        !self.batch_results.entries().is_empty() || !(self.pw.is_empty() && self.pw2.is_empty() && self.new_pw.is_empty() && self.new_pw2.is_empty()) || self.wipe.pw.is_some()
     }
 
     pub fn clear_secrets(&mut self) {
@@ -276,6 +358,8 @@ impl EncApp {
         self.new_pw.clear();
         self.new_pw2.clear();
         self.recent.clear();
+        self.batch_results = BatchLog::default();
+        self.show_results = false;
         self.generator.reset();
         self.replacement.reset();
         self.pending = None;
@@ -284,8 +368,11 @@ impl EncApp {
         self.new_kf_only_ack = false;
     }
 
-    pub(crate) fn spawn(&mut self, title: &'static str, stages: Vec<u8>, f: impl FnOnce() -> R<String> + Send + 'static) {
-        self.job = Some(Job::spawn(title, stages, f));
+    pub(crate) fn spawn(&mut self, title: &'static str, stages: Vec<u8>, f: impl FnOnce(BatchLog) -> R<String> + Send + 'static) {
+        self.batch_results = BatchLog::default();
+        self.show_results = false;
+        let results = self.batch_results.clone();
+        self.job = Some(Job::spawn(title, stages, move || f(results)));
         self.sh.msg(true, "");
     }
 
@@ -294,13 +381,18 @@ impl EncApp {
         let Some(r) = job.poll() else { return };
         let secs = job.secs();
         self.job = None;
+        self.show_results = !self.batch_results.entries().is_empty();
         crate::entropy::clear_pool();
         match r {
             Ok(m) => {
                 self.sh.msg(true, m + &secs);
-                self.selected = None;
-                self.more.clear();
-                self.items.clear();
+                if self.tab == Tab::Encrypt {
+                    self.items.clear();
+                    self.keep_original = false;
+                } else if matches!(self.tab, Tab::Decrypt | Tab::Rekey) {
+                    self.selected = None;
+                    self.more.clear();
+                }
             }
             Err(m) if has_code(&m, C_ADS) => {
                 // the password was used and wiped: the user enters it again after choosing (A-4)
@@ -318,7 +410,9 @@ impl EncApp {
         if self.items.is_empty() {
             v.push(t("p.pick_target").into());
         }
-        if let Some(p) = self.items.iter().find(|p| std::fs::symlink_metadata(p).is_err()) {
+        // Avoid scanning a large tree on the UI thread on every redraw.
+        // All actual inputs are checked again in the worker.
+        if let Some(p) = self.items.iter().take(32).find(|p| std::fs::symlink_metadata(p).is_err()) {
             v.push(tf("multi.missing", &[&p.display()]));
         }
         let pim = self.pim_of(self.custom_pim, self.pim);
@@ -480,9 +574,7 @@ impl EncApp {
             self.sh.install_update(ctx);
         }
         if self.form_enabled() && ev.lock.is_none() {
-            for p in ev.dropped {
-                self.select(p);
-            }
+            self.drop_items(ev.dropped);
         }
         if ev.close_requested && self.busy() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

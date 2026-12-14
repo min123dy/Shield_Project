@@ -37,12 +37,8 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    fn mode(&self) -> Mode {
-        if self.a.has("reveal") {
-            Mode::Reveal
-        } else {
-            Mode::Hidden
-        }
+    fn mode(&self) -> Result<Mode, String> {
+        secret::input_mode(self.a.has("reveal"), self.set.allow_reveal)
     }
 
     /// The password argument (`--password` / `--new-password`), removed from the arguments and
@@ -55,7 +51,7 @@ impl Ctx {
             }
             return secret::from_arg(&mut v, self.set.allow_arg_secrets, self.a.has("allow-arg-secrets"));
         }
-        secret::read(prompt, self.mode())
+        secret::read(prompt, self.mode()?)
     }
 
     fn pim(&self, opt: &str) -> Result<u32, String> {
@@ -89,7 +85,7 @@ impl Ctx {
         let from_arg = self.a.has(o_pw);
         let mut b = self.password(o_pw, t(if new { "cli.pw_new_prompt" } else { "cli.pw_prompt" }))?;
         if !from_arg {
-            let mut b2 = secret::read(t("cli.pw_again_prompt"), self.mode())?;
+            let mut b2 = secret::read(t("cli.pw_again_prompt"), self.mode()?)?;
             if b2.overflow {
                 return Err(tf("ui.pw_too_long", &[&crate::harden::SECRET_CAP]));
             }

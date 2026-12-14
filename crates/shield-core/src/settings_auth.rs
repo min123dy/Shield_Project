@@ -16,13 +16,31 @@
 //!   together with `settings.key` gives the defaults and the warning, never values someone wrote
 //!   into the file (security review 2026-11-08). A 2.x file (schema 1, no settings password
 //!   existed) going back to the defaults is the 3.0 migration and is not reported.
-//! * Not detected: putting back an older copy of the settings file (and `settings.key`) that was
-//!   valid with the same settings password - its MAC still checks (rollback). Same-user programs
-//!   can read `settings.key` (Linux) or unseal it (Windows DPAPI) and write a valid MAC.
+//! * A separate profile record detects missing or replayed settings and key pairs after enrollment.
+//!   Recovery uses the original password. An actor controlling all state under this OS account
+//!   can also replace or remove the record. It is not a hardware-backed monotonic counter.
 //! * Wrong passwords: the delay before the next try doubles (1 s .. 30 s) within the process; the
 //!   real protection is the Argon2id cost. Counters or delays on disk would not stop an attacker
 //!   with the same user rights (they can reset them), so none are added (3.1.0 #7).
-//! * Forgotten password: "delete settings file" resets everything (containers are not affected).
+//! * Removing a protected profile in the app requires its current password. Containers are independent.
+
+#[path = "settings_guard.rs"]
+mod guard;
+
+pub(crate) fn check_guard(s: &mut Settings, p: &Path, required: bool) -> Result<(), String> {
+    guard::check(s, p, required)
+}
+pub(crate) fn needs_guard(p: &Path) -> Result<bool, String> {
+    guard::path(p)?.try_exists().map(|exists| !exists).map_err(|e| e.to_string())
+}
+
+pub(crate) fn enroll(s: &Settings, p: &Path) -> Result<(), String> {
+    guard::save(s, p)
+}
+
+pub(crate) fn remove_guard(p: &Path) -> Result<(), String> {
+    guard::remove(p)
+}
 
 use crate::i18n::coded;
 use crate::password::ct_eq;
@@ -180,7 +198,7 @@ fn write_key(settings: &Path, key: &[u8; 32]) -> Result<(), String> {
         f.write_all(&b)?;
         f.sync_all()?;
         drop(f);
-        crate::sysinfo::rename_replace(&tmp, &key_path(settings))
+        crate::settings::replace_preference(&tmp, &key_path(settings))
     })();
     if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -287,10 +305,13 @@ pub fn authorize(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<(), Str
         };
         return if disk_ok && new_ok { Ok(()) } else { Err(coded(C_NEED_PW, "set.pw_needed")) };
     }
-    // unchanged, or back to the (safe) defaults: no password needed
+    if disk.tampered && disk.auth.is_some() {
+        return Err(coded(C_NEED_PW, "set.guard_failed"));
+    }
+    // A locked encryption policy cannot be disabled by a reset.
     let mut safe = Settings::default();
     safe.auth.clone_from(&disk.auth);
-    if s.auth == disk.auth && (disk.mac_text() == s.mac_text() || safe.mac_text() == s.mac_text()) {
+    if s.auth == disk.auth && (disk.mac_text() == s.mac_text() || (!disk.protect_encryption && safe.mac_text() == s.mac_text())) {
         return Ok(());
     }
     Err(coded(C_NEED_PW, if disk.auth.is_some() { "set.pw_needed" } else { "set.pw_setup_needed" }))
@@ -311,7 +332,8 @@ pub fn with_mac(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<Settings
 /// by dropping or replacing its authentication key. This is rollback on I/O error, not an
 /// atomic transaction across two files if the machine loses power.
 pub(crate) fn save_authorized(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<Settings, String> {
-    let sealed = seal_settings(s, p, u)?;
+    let mut sealed = seal_settings(s, p, u)?;
+    sealed.tampered = false;
     if sealed.auth.is_none() {
         sealed.write_file(p)?;
         remove_key(p)?;
@@ -332,6 +354,11 @@ pub(crate) fn save_authorized(s: &Settings, p: &Path, u: Option<&Unlocked>) -> R
         }
     } else {
         sealed.write_file(p)?;
+    }
+    if sealed.auth.is_some() {
+        guard::save(&sealed, p)?;
+    } else {
+        guard::remove(p)?;
     }
     Ok(sealed)
 }

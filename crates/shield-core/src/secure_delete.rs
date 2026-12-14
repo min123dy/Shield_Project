@@ -32,7 +32,7 @@ use crate::wipe::{self, Passes};
 use sha3::{Digest, Sha3_256};
 use shield_platform::{fs as pfs, EntryInfo, EntryKind, FileId, WipeNote};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
@@ -752,6 +752,10 @@ pub fn permit(current: &Settings, pw: Option<&[u8]>) -> Result<WipePermit, Strin
 
 /// `permit` with the file's settings given (tests).
 pub fn permit_with(current: &Settings, disk: &Settings, pw: Option<&[u8]>) -> Result<WipePermit, String> {
+    // Missing or replaced policy must not silently become an unprotected default.
+    if [current, disk].iter().any(|s| s.tampered || s.data_error.is_some()) {
+        return Err(format!("{} [{C_SET_PW}] [{C_REFUSED}]", t("set.guard_failed")));
+    }
     let Some(s) = gate_settings(current, disk) else { return Ok(WipePermit { _seal: Seal }) };
     let pw = pw.filter(|p| !p.is_empty()).ok_or_else(|| format!("{} [{C_SET_PW}] [{C_REFUSED}]", t("sd.pw_missing")))?;
     // the unlock (and its MAC key) is dropped at once: only "the password was right" is kept
@@ -908,7 +912,9 @@ fn open_for_wipe(e: &Entry) -> Result<File, Outcome> {
             // read-only: the identity is checked on a read handle before the attribute changes
             let ro = pfs::open_attrs(&e.path).map_err(|x| Outcome::Failed(tf("sd.f_readonly", &[&x])))?;
             let i = pfs::entry_info_of(&ro).map_err(|x| Outcome::Failed(x.to_string()))?;
-            if !same(&i.id, &e.id) || i.kind != EntryKind::File || !still_there(&ro, e) {
+            let mtime = ro.metadata().ok().and_then(|m| m.modified().ok());
+            if !same(&i.id, &e.id) || i.id.nlink > e.id.nlink || i.kind != EntryKind::File
+                || i.size != e.size || mtime != e.mtime || !still_there(&ro, e) {
                 return Err(skip(t("sd.s_changed")));
             }
             pfs::clear_readonly(&ro).map_err(|x| Outcome::Failed(tf("sd.f_readonly", &[&x])))?;
@@ -930,7 +936,7 @@ fn wipe_file(e: &Entry, passes: Passes, streams: &mut u64) -> Outcome {
         Err(x) => return Outcome::Failed(x.to_string()),
     };
     let mtime = f.metadata().ok().and_then(|m| m.modified().ok());
-    if !same(&i.id, &e.id) || i.kind != EntryKind::File || i.size != e.size || mtime != e.mtime || !still_there(&f, e) {
+    if !same(&i.id, &e.id) || i.id.nlink > e.id.nlink || i.kind != EntryKind::File || i.size != e.size || mtime != e.mtime || !still_there(&f, e) {
         return Outcome::Skipped(t("sd.s_changed").into());
     }
     // extra streams (NTFS ADS / Linux user xattrs) first: writing them changes the file's time
@@ -1005,6 +1011,34 @@ fn remove_dir(e: &Entry) -> Outcome {
     }
 }
 
+/// Split readers and writers lock the first piece. Acquire that same lock once per
+/// set even if the selection contains several non-first pieces.
+#[derive(Default)]
+struct ContainerLocks(BTreeMap<String, Option<crate::lock::FileLock>>);
+
+impl ContainerLocks {
+    fn target(path: &Path) -> Option<PathBuf> {
+        if let Some((base, _)) = crate::volumes::part_info(path) {
+            Some(crate::volumes::first(&base))
+        } else {
+            crate::volumes::is_base(path).then(|| path.to_owned())
+        }
+    }
+
+    fn acquire(&mut self, path: &Path) {
+        let Some(target) = Self::target(path) else { return };
+        self.0.entry(path_key(&target)).or_insert_with(|| {
+            crate::lock::lock_path_for(&target)
+                .and_then(|lp| crate::lock::acquire(&lp, crate::lock::Mode::Exclusive, Duration::ZERO))
+                .ok()
+        });
+    }
+
+    fn busy(&self, path: &Path) -> bool {
+        Self::target(path).is_some_and(|target| self.0.get(&path_key(&target)).is_none_or(Option::is_none))
+    }
+}
+
 /// Runs a confirmed plan (see the module docs) with the settings-password [`permit`] of this run.
 /// Never stops at the first problem: every entry gets an outcome. Cancelling stops between files
 /// at once and inside a file after the current pass.
@@ -1015,14 +1049,10 @@ pub fn execute(c: ConfirmedWipePlan, _permit: WipePermit) -> Report {
     set_stage(ST_WIPE);
     progress_start(plan.bytes.saturating_mul(passes.count() as u64));
     // containers being wiped can't be opened by another Shield task meanwhile
-    let mut locks = Vec::new();
-    for e in plan.entries.iter().filter(|e| e.kind == Kind::File && crate::sysinfo::is_shd(&e.path)) {
-        match crate::lock::lock_path_for(&e.path).and_then(|lp| crate::lock::acquire(&lp, crate::lock::Mode::Exclusive, Duration::ZERO)) {
-            Ok(l) => locks.push((e.path.clone(), Some(l))),
-            Err(_) => locks.push((e.path.clone(), None)),
-        }
+    let mut locks = ContainerLocks::default();
+    for e in plan.entries.iter().filter(|e| e.kind == Kind::File) {
+        locks.acquire(&e.path);
     }
-    let busy = |p: &Path| locks.iter().any(|(lp, l)| lp == p && l.is_none());
     for e in &plan.entries {
         if cancelled() {
             rep.cancelled = true;
@@ -1030,7 +1060,7 @@ pub fn execute(c: ConfirmedWipePlan, _permit: WipePermit) -> Report {
             continue;
         }
         let outcome = match e.kind {
-            Kind::File if busy(&e.path) => Outcome::Skipped(t("sd.s_in_use").into()),
+            Kind::File if locks.busy(&e.path) => Outcome::Skipped(t("sd.s_in_use").into()),
             Kind::File => wipe_file(e, passes, &mut rep.streams),
             Kind::Link => remove_link(e),
             Kind::Dir => remove_dir(e),

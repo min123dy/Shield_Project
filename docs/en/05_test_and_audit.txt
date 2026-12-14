@@ -1,3 +1,20 @@
+SHIELD 3.4.1 tests and review
+==============================
+2026-12-14 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --no-fail-fast --workspace --release --locked
+  Windows 406 passed, 0 failed, 3 ignored by default
+  Linux   409 passed, 0 failed, 2 ignored by default
+Both passed cargo clippy --workspace --release --locked --all-targets -- -D warnings.
+All 47 Nautilus tests passed. Counts exclude the live GitHub check, fixture generation and
+a Windows child-process helper. These are pre-publication results.
+Checks cover paired settings and key replacement, rollback, damaged guard records, the encryption
+defaults lock, button positions at four widths, v2/v3 recovery, SDK credential compatibility,
+private file modes and handling of multiple inputs. Before project exceptions, four RustSec advisories
+and five maintenance warnings remain. Both cargo audit and cargo deny passed under project policy.
+See ../13_3.4.1_보안_점검.md (Korean) and 09_security_report.txt for details.
+
+
 SHIELD 3.4.0 tests and review
 ==============================
 2026-12-13 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64

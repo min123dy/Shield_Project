@@ -1,11 +1,11 @@
-SHIELD 3.4.0 - Project overview
+SHIELD 3.4.1 - Project overview
 ===============================
 
 1. Scope
 --------
 See 06_changes_3.1.1.txt for the new platform trust checks, download fixes and migration from earlier builds.
 The manifest and installer must share a primary key. The updater hashes the actual bytes it verifies.
-Source layout, programs, cryptography, file format, safety measures and known limits (as of 3.4.0). Changes in
+Source layout, programs, cryptography, file format, safety measures and known limits (as of 3.4.1). Changes in
 3.1.0 final: 08_changes_3.1.0_final.txt; security analysis: 09_security_report.txt; secure delete design:
 10_secure_delete_design.txt; the earlier 3.1.0 fixes: 06_changes_3.1.0.txt; changes from 2.1.0 and the OS support
 table: 06_changes_3.0.0.txt; tests and audits: 05_test_and_audit.txt; release key operation: 07_key_rotation.txt.
@@ -21,10 +21,10 @@ table: 06_changes_3.0.0.txt; tests and audits: 05_test_and_audit.txt; release ke
     window, docs/10)
 - shield (Windows: shield.exe, console): the command-line program. The MSI adds the install folder to the system PATH;
   the deb installs /usr/bin/shield. Builds with the gui feature also open windows with "shield gui ...".
-- Console-only builds (shield-console_v3.4.0_*): one file without any GUI dependency (eframe, rfd ...). The Linux one
+- Console-only builds (shield-console_v3.4.1_*): one file without any GUI dependency (eframe, rfd ...). The Linux one
   is statically linked with musl.
-- Portable: Shield_v3.4.0_x64_portable.exe (a name ending in _portable keeps settings in Shield_data next to the exe),
-  Linux AppImage (Shield_v3.4.0_x86_64.AppImage, "cli <command>" runs console commands).
+- Portable: Shield_v3.4.1_x64_portable.exe (a name ending in _portable keeps settings in Shield_data next to the exe),
+  Linux AppImage (Shield_v3.4.1_x86_64.AppImage, "cli <command>" runs console commands).
 - Explorer starts one process per selected item. Each writes its item into data_dir\spool (secure delete:
   data_dir\spool_wipe); the one holding leader.lck collects until 0.7 s pass quietly (8 s at most) and opens a single
   window, which asks "one container / separately" and lets the user remove or add items. Entries hold only paths,
@@ -112,7 +112,7 @@ under a folder named after the container and unpack into it.
   "Shield-Updater" only), offline fails silently, secrets wiped before installing, private temp folder. 3.1.0 final:
   installing needs a signed v2 manifest and checks expiry, future issue time, minimum version, revoked keys and rollback
   (the highest release_id seen so far; docs/08 B).
-- Console: no-echo secret input, --reveal screen cleared with the scrollback after Enter, argument passwords off by
+- Console hides secrets by default. Terminal recording may retain --reveal output. Argument passwords are off by
   default (setting + --allow-arg-secrets + a warning every time), no environment or file input, first Ctrl+C / SIGTERM /
   SIGHUP cancels, the second wipes the entropy pool and exits.
 - Secure delete (3.1.0 final): runs only from a ConfirmedWipePlan, which exists only after warning -> limits (checkbox)
@@ -128,9 +128,8 @@ under a folder named after the container and unpack into it.
   direct answer on a terminal or with --allow-weak (not --yes).
 - Settings protection: security settings (capture protection, mouse entropy, entropy sources, argument passwords,
   default passes, updates, auto-lock, lock on focus loss ...) change only after entering the settings password. Edits
-  from outside break the MAC and reset the protected values to safe defaults. A file without a settings password is
-  valid only with the defaults (deleting the auth lines and settings.key leaves the defaults and a warning). Wrong
-  passwords wait 1 s, doubling up to 30 s.
+  from outside trigger safe defaults and a warning. The separate guard retains the original verifier.
+  The password retry delay doubles from 1 s up to 30 s.
 
 7. Known limits
 ---------------
@@ -139,8 +138,8 @@ under a folder named after the container and unpack into it.
   entropy: tools that unseal all DPAPI data at once get nothing, a same-user program that knows Shield does). A program
   running as the same user can read it (Linux) or unseal it (Windows DPAPI) and forge the MAC. Settings protection guards
   against other accounts and mistakes.
-- Putting back an older settings file (and settings.key) that was valid is not detected (rollback): if the settings
-  password has not changed since, its MAC still checks.
+- After enrollment in 3.4.1 the guard detects changes to protected profiles, including replay of a previous
+  settings and key pair. Changes before enrollment and replacement of all state including the guard can go undetected.
 - The settings password retry delay is kept in process memory only. A new console run starts at 0. An attacker with
   the same user rights could also reset a counter or delay stored on disk, so none is added. The real protection is
   the Argon2id cost (128 MiB).
@@ -198,7 +197,7 @@ under a folder named after the container and unpack into it.
 
 8. Verification status
 ----------------------
-See 05_test_and_audit.txt for 3.4.0 tests and 09_security_report.txt for exceptions and remaining risks.
+See 05_test_and_audit.txt for 3.4.1 tests and 09_security_report.txt for exceptions and remaining risks.
 Windows and WSL Ubuntu downloaded signed packages from GitHub and verified separate copies.
 Testing did not cover UAC or pkexec system installation, live desktop menus or physical erasure on SSDs.
 
@@ -206,7 +205,7 @@ Testing did not cover UAC or pkexec system installation, live desktop menus or p
 ----------
 The project and all Rust crates are distributed under Apache License 2.0. The root LICENSE file is the license text; Cargo metadata uses Apache-2.0.
 
-3.4.0 native integration
+3.4.1 native integration
 ------------------------
 The shield-sdk crate wraps shield-core behind C ABI 1. Its Windows DLL and Linux shared library
 use the same header and Python wrapper. See crates/shield-sdk/README.md for the operations,

@@ -1,3 +1,19 @@
+SHIELD 3.4.1 security review · 2026-12-14
+==========================================
+Internal review only. See ../13_3.4.1_보안_점검.md for findings, evidence and prioritization in Korean.
+
+- Password-protected settings use a separate per-profile record to detect replacement or rollback of
+  the settings and key together. This does not cover changes before enrollment or rollback of all
+  local state by the same OS account. If the required guard is missing or damaged, saving and explicit
+  secure deletion are blocked. See 03_usage.txt for recovery limits and backup advice.
+- Restoring a mode 0600 file via the Linux SDK under umask 022 now yields 0600 instead of 0644.
+  Review earlier restores separately. AppImage updates also check the identity of the running image.
+- Changes cover CLI password display, volume locks, reserved names, SDK inputs and batch warnings.
+- RustSec DB 9af89d8 reported the same four advisories and five unmaintained notices in 589 dependencies.
+  See .cargo/audit.toml for applicability and the 2027-05-10 review date. The warnings remain open.
+- Tests do not cover native desktop FUSE sessions, a complete administrator installation or every ACL.
+
+
 SHIELD 3.4.0 security review · 2026-12-13
 ==========================================
 Internal checks of the changes and dependency lockfile. No independent audit or guarantee of security.

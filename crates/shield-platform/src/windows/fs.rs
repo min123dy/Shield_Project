@@ -543,11 +543,19 @@ fn apply_zone(p: &Path, zone: &[u8], rep: &mut MotwReport) {
         return;
     };
     if m.file_type().is_symlink() || is_reparse(&m) {
+        rep.failed.push(p.display().to_string());
         return;
     }
     if m.is_dir() {
         match fs::read_dir(p) {
-            Ok(rd) => rd.flatten().for_each(|en| apply_zone(&en.path(), zone, rep)),
+            Ok(rd) => {
+                for item in rd {
+                    match item {
+                        Ok(en) => apply_zone(&en.path(), zone, rep),
+                        Err(x) => rep.failed.push(format!("{} ({x})", p.display())),
+                    }
+                }
+            }
             Err(_) => rep.failed.push(p.display().to_string()),
         }
         return;
@@ -558,16 +566,105 @@ fn apply_zone(p: &Path, zone: &[u8], rep: &mut MotwReport) {
     }
 }
 
-/// B-7 / CVE-2025-0411 class: files extracted from a downloaded container must keep its MotW.
-pub fn motw_propagate(src: &Path, dst: &[PathBuf]) -> MotwReport {
-    let mut rep = MotwReport::default();
-    if let Some(z) = read_zone(src) {
-        rep.had_mark = true;
-        for d in dst {
-            apply_zone(d, &z, &mut rep);
+/// Merge marks from a multipart download before traversing the output tree.
+/// Missing marks never weaken an existing mark. Keep the original metadata of
+/// the more restrictive source. Ambiguous marks get a restricted-zone fallback.
+#[derive(Default)]
+pub struct DownloadMarks {
+    strongest: Option<(u8, Vec<u8>)>,
+}
+
+fn zone_rank(mark: &[u8]) -> Option<u8> {
+    let text = std::str::from_utf8(mark).ok()?.trim_start_matches('\u{feff}');
+    if text.contains('\0') {
+        return None;
+    }
+    let mut lines = text.lines().map(str::trim).filter(|s| !s.is_empty());
+    if !lines.next()?.eq_ignore_ascii_case("[ZoneTransfer]") {
+        return None;
+    }
+    let mut rank = None;
+    for line in lines {
+        if line.starts_with('[') {
+            return None;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("ZoneId") {
+                if rank.is_some() {
+                    return None;
+                }
+                rank = Some(match v.trim() {
+                    "0" => 0,
+                    "1" | "2" => 1,
+                    "3" => 2,
+                    "4" => 3,
+                    _ => return None,
+                });
+            }
         }
     }
-    rep
+    rank
+}
+
+impl DownloadMarks {
+    pub fn include(&mut self, source: &Path) {
+        if let Some(z) = read_zone(source) {
+            self.merge(z);
+        }
+    }
+
+    fn merge(&mut self, z: Vec<u8>) {
+        let (rank, zone) = match zone_rank(&z) {
+            Some(r) => (r, z),
+            None => (3, b"[ZoneTransfer]\r\nZoneId=4\r\n".to_vec()),
+        };
+        if self.strongest.as_ref().is_none_or(|(old, _)| *old < rank) {
+            self.strongest = Some((rank, zone));
+        }
+    }
+
+    pub fn apply(self, dst: &[PathBuf]) -> MotwReport {
+        let mut rep = MotwReport::default();
+        if let Some((_, z)) = self.strongest {
+            rep.had_mark = true;
+            for d in dst {
+                apply_zone(d, &z, &mut rep);
+            }
+        }
+        rep
+    }
+}
+
+/// B-7 / CVE-2025-0411 class: files extracted from a downloaded container must keep its MotW.
+pub fn motw_propagate(src: &Path, dst: &[PathBuf]) -> MotwReport {
+    let mut marks = DownloadMarks::default();
+    marks.include(src);
+    marks.apply(dst)
+}
+
+#[cfg(test)]
+#[test]
+fn merging_download_marks_keeps_the_more_restrictive_zone() {
+    let internet = b"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/file";
+    let local = b"[ZoneTransfer]\r\nZoneId=0\r\n";
+    let restricted = b"[ZoneTransfer]\r\nZoneId=4\r\n";
+    for reverse in [false, true] {
+        let mut marks = DownloadMarks::default();
+        let mut zones = [internet.to_vec(), local.to_vec()];
+        if reverse {
+            zones.reverse();
+        }
+        for z in zones {
+            marks.merge(z);
+        }
+        assert_eq!(marks.strongest.as_ref().unwrap().1, internet);
+        marks.merge(restricted.to_vec());
+        marks.merge(internet.to_vec());
+        assert_eq!(marks.strongest.unwrap().1, restricted);
+    }
+    let mut marks = DownloadMarks::default();
+    marks.merge(b"[ZoneTransfer]\nZoneId=0\nZoneId=4".to_vec());
+    assert_eq!(marks.strongest.unwrap().1, restricted);
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use sevenz_rust2::{ArchiveEntry, ArchiveReader, ArchiveWriter, EncoderMethod, Er
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    fs::{self, OpenOptions},
+    fs,
     io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::SystemTime,
@@ -613,7 +613,7 @@ fn make_dirs(dest: &Path, rel: &str) -> R<PathBuf> {
         match fs::symlink_metadata(&p) {
             Ok(m) if m.is_dir() && !crate::sysinfo::is_reparse(&m) => {}
             Ok(_) => return Err(tf("arc.path_clash", &[&rel])),
-            Err(x) if x.kind() == io::ErrorKind::NotFound => fs::create_dir(&p).map_err(e)?,
+            Err(x) if x.kind() == io::ErrorKind::NotFound => crate::sysinfo::create_private_dir(&p).map_err(e)?,
             Err(x) => return Err(e(x)),
         }
     }
@@ -688,7 +688,8 @@ pub fn extract<Rd: Read + Seek>(r: &mut Rd, dest: &Path, limit: u64, map: &dyn F
             None => (dest.to_path_buf(), out.as_str()),
         };
         let path = parent.join(file);
-        let fh = OpenOptions::new().write(true).create_new(true).open(&path).map_err(|x| format!("{out}: {x}"))?;
+        // Each entry may be published separately from the private staging root.
+        let fh = crate::sysinfo::create_private_file(&path).map_err(|x| format!("{out}: {x}"))?;
         let mut w = BufWriter::with_capacity(1 << 20, fh);
         let mut b = Bounded { inner: rdr, left: en.size(), report_progress: true };
         let n = io::copy(&mut b, &mut w).map_err(|x| if cancelled() { cancelled_msg() } else { format!("{out}: {x}") })?;

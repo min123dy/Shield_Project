@@ -22,6 +22,7 @@ pub struct Updater {
     pub ready: Option<Downloaded>,
     pub note: String,
     started: bool,
+    details_open: bool,
     manual: bool,
     ask_download: bool,
     ask_install: bool,
@@ -120,6 +121,26 @@ impl Updater {
         }
     }
 
+    /// Keep check results in the same window, without switching tabs or
+    /// changing automatic update settings. Reuse an active download or check.
+    pub fn top_button(&mut self, ui: &mut egui::Ui) -> egui::Rect {
+        let label = match self.available.as_ref() {
+            Some(r) => egui::RichText::new(tf("upd.badge", &[&r.version])).color(crate::theme::pal().accent),
+            None => egui::RichText::new(t("upd.top")),
+        };
+        let repo = crate::buildinfo::repo_url().is_some();
+        let response = ui.add_enabled(repo, egui::Button::new(label)).on_disabled_hover_text(t("upd.no_repo"));
+        if response.clicked() {
+            self.details_open = true;
+            if self.busy() {
+                self.manual = true;
+            } else if self.available.is_none() {
+                self.check(true);
+            }
+        }
+        response.rect
+    }
+
     /// "New version" button for the top bar (only when one is known).
     pub fn badge(&mut self, ui: &mut egui::Ui) {
         if self.busy() {
@@ -139,6 +160,15 @@ impl Updater {
 
     /// Download / install questions (Cancel is the default).
     pub fn dialogs(&mut self, ctx: &egui::Context) {
+        if self.details_open && !self.ask_install && !self.ask_download {
+            let mut open = true;
+            egui::Window::new(t("upd.title")).id(egui::Id::new("update_result")).open(&mut open)
+                .collapsible(false).resizable(false).default_width(350.0).show(ctx, |ui| {
+                    ui.set_max_width(450.0);
+                    self.controls(ui);
+                });
+            self.details_open = open;
+        }
         if self.ask_download {
             let Some(r) = &self.available else { return self.ask_download = false };
             let mut lines = vec![tf("upd.ask_download", &[&r.version, &update::Version::current()])];
@@ -198,6 +228,10 @@ impl Updater {
             });
         });
         hint(ui, t("upd.mode_hint"));
+        self.controls(ui);
+    }
+
+    fn controls(&mut self, ui: &mut egui::Ui) {
         let repo = crate::buildinfo::repo_url();
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(repo.is_some() && !self.busy(), egui::Button::new(t("upd.check_now"))).clicked() {

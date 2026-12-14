@@ -117,13 +117,18 @@ fn msgf(key: &'static str, x: impl std::fmt::Display) -> String {
 pub fn evaluate(json: &str, owner: &str, repo: &str, current: Version, kind: Option<&str>) -> Result<Check, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|_| msg("upd.bad_answer"))?;
     let tag = v["tag_name"].as_str().ok_or_else(|| msg("upd.bad_answer"))?;
-    let Some(ver) = Version::parse_tag(tag) else { return Ok(Check::UpToDate(current)) };
-    if v["draft"].as_bool() != Some(false) || v["prerelease"].as_bool() != Some(false) || ver <= current {
+    let ver = Version::parse_tag(tag).ok_or_else(|| msg("upd.bad_answer"))?;
+    // A non-stable release or incomplete metadata cannot answer a check
+    // against the latest stable release. Leave the installed version alone.
+    if v["draft"].as_bool() != Some(false) || v["prerelease"].as_bool() != Some(false) {
+        return Err(msg("upd.bad_answer"));
+    }
+    let assets = v["assets"].as_array().ok_or_else(|| msg("upd.bad_answer"))?;
+    if ver <= current {
         return Ok(Check::UpToDate(current));
     }
     let base = format!("https://github.com/{owner}/{repo}/releases/");
     let page = format!("{base}tag/{tag}");
-    let assets = v["assets"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let find = |name: &str| -> Option<Asset> {
         let a = assets.iter().find(|a| a["name"].as_str() == Some(name))?;
         let url = a["browser_download_url"].as_str()?;

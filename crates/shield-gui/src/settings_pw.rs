@@ -89,8 +89,18 @@ impl AuthUi {
         self.rx = None;
         Some(match d {
             Done::Unlocked(Ok(u)) => {
-                *unlocked = Some(u);
-                Ok((false, t("set.pw_unlocked")))
+                if set.tampered {
+                    // A recovered verifier is enough to check the password, but
+                    // unlock only after a trusted set has been saved successfully.
+                    set.save_merged(base, path, Some(&u)).map(|saved| {
+                        *set = saved;
+                        *unlocked = Some(u);
+                        (true, t("set.pw_unlocked"))
+                    })
+                } else {
+                    *unlocked = Some(u);
+                    Ok((false, t("set.pw_unlocked")))
+                }
             }
             Done::Set(Ok((auth, u))) => {
                 let mut candidate = set.clone();
@@ -108,7 +118,7 @@ impl AuthUi {
     /// The password section at the top of Settings > Security.
     pub fn view(&mut self, ui: &mut egui::Ui, set: &mut Settings, unlocked: &mut Option<Unlocked>, allow_reveal: bool) {
         if set.tampered {
-            warn(ui, t("set.tampered"));
+            warn(ui, if set.auth.is_some() { t("set.guard_failed") } else { t("set.tampered") });
         }
         if self.busy() {
             ui.horizontal(|ui| {
@@ -256,6 +266,31 @@ mod tests {
         let r = u.poll(&mut Settings::default(), &mut None, &Settings::default(), std::path::Path::new(""));
         assert!(matches!(r, Some(Err(_))));
         assert!(!u.busy());
+    }
+
+    #[test]
+    fn replacement_recovery_is_saved_before_the_window_unlocks() {
+        let dir = std::env::temp_dir().join(format!("shield_gui_recovery_{}", crate::entropy::rand_hex().unwrap()));
+        let file = dir.join("settings.toml");
+        let mut settings = Settings { protect_encryption: true, default_pim: 27, ..Default::default() };
+        let key = settings_auth::set_password(&mut settings, b"example profile password", None).unwrap();
+        settings.save_to_with(&file, Some(&key)).unwrap();
+        drop(key);
+        std::fs::remove_file(&file).unwrap();
+        let mut restored = Settings::load_from(&file);
+        assert!(restored.tampered && restored.auth.is_some());
+        let base = restored.clone();
+        let recovered = settings_auth::unlock(&restored, b"example profile password").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut ui = AuthUi { rx: Some(rx), ..Default::default() };
+        assert!(tx.send(Done::Unlocked(Ok(recovered))).is_ok());
+        let mut unlocked = None;
+        assert!(matches!(ui.poll(&mut restored, &mut unlocked, &base, &file), Some(Ok((true, _)))));
+        let saved = Settings::load_from(&file);
+        assert!(unlocked.is_some() && !restored.tampered && !saved.tampered);
+        assert!(saved.auth.is_some() && saved.protect_encryption);
+        assert_eq!(saved.default_pim, crate::format::DEFAULT_PIM);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -98,6 +98,16 @@ impl PartGuard {
     pub fn keep(mut self) {
         self.keep = true;
     }
+
+    /// Successful split publication still has a temporary full ciphertext to remove.
+    /// Return any failure to this caller instead of attributing it to a later job.
+    fn finish_split(self, message: &mut String) {
+        drop(self);
+        for warning in take_cleanup_warnings() {
+            message.push_str(" · ");
+            message.push_str(&warning);
+        }
+    }
 }
 impl Drop for PartGuard {
     fn drop(&mut self) {
@@ -261,6 +271,9 @@ pub fn do_encrypt_many(srcs: &[PathBuf], dst: &Path, c: &Cred, o: &Opts) -> R<St
             return Err(t("batch.keep").into());
         }
         crate::volumes::validate(dst, size)?;
+    } else if crate::volumes::part_info(dst).is_some() {
+        // A standalone stream with this name would be reopened as a split set.
+        return Err(tf("vol.conflict", &[&dst.display()]));
     }
     check_paths(srcs, dst, &o.keyfiles)?;
     if o.shred_src && srcs.iter().any(|s| fs::symlink_metadata(s).is_ok_and(|m| m.file_type().is_symlink())) {
@@ -318,6 +331,7 @@ pub fn do_encrypt_many(srcs: &[PathBuf], dst: &Path, c: &Cred, o: &Opts) -> R<St
     if let Some(size) = o.split_bytes {
         let n = crate::volumes::publish(&part.path, dst, size, h.file_len)?;
         msg += &tf("vol.done", &[&n, &crate::volumes::first(dst).display()]);
+        part.finish_split(&mut msg);
     } else {
         rename_noreplace(&part.path, dst).map_err(|x| tf("eng.save_failed", &[&x]))?;
         part.keep();

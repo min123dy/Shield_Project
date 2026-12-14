@@ -50,7 +50,7 @@ fn edits_outside_shield_reset_the_protected_values() {
     let text = std::fs::read_to_string(&p).unwrap();
     std::fs::write(&p, text.replace("allow_arg_secrets = false", "allow_arg_secrets = true")).unwrap();
     let t = Settings::load_from(&p);
-    assert!(t.tampered && !t.allow_arg_secrets && t.auth.is_none());
+    assert!(t.tampered && !t.allow_arg_secrets && t.auth.is_some());
     assert_eq!(t.shred_passes, crate::wipe::Passes::Seven, "protected values back to defaults");
     // removing the password lines while the key file exists is noticed too
     s.save_to_with(&p, Some(&u)).unwrap();
@@ -81,7 +81,7 @@ fn wrong_password_is_refused_and_delays_the_next_try() {
 }
 
 #[test]
-fn reset_by_deleting_the_file_forgets_the_password() {
+fn deleting_the_profile_pair_preserves_the_password_gate() {
     let p = file();
     let mut s = Settings::default();
     let u = set_password(&mut s, b"settings secret 3", None).unwrap();
@@ -90,7 +90,11 @@ fn reset_by_deleting_the_file_forgets_the_password() {
     forget_key(&p);
     std::fs::remove_file(&p).unwrap();
     let d = Settings::load_from(&p);
-    assert!(d.auth.is_none() && !d.tampered, "a clean reset is not reported as tampering");
+    assert!(d.auth.is_some() && d.tampered);
+    assert!(d.save_to(&p).is_err());
+    let recovered = unlock(&d, b"settings secret 3").unwrap();
+    d.save_to_with(&p, Some(&recovered)).unwrap();
+    assert!(!Settings::load_from(&p).tampered);
     let _ = std::fs::remove_dir_all(p.parent().unwrap());
 }
 
@@ -126,8 +130,7 @@ fn deleting_the_password_entry_and_key_file_gives_only_the_defaults() {
     std::fs::remove_file(key_path(&p)).unwrap();
     let a = Settings::load_from(&p);
     assert!(a.tampered, "reported");
-    assert!(a.auth.is_none());
-    assert!(a.protected_is_default(), "only the defaults are used");
+    assert!(a.auth.is_some() && !a.allow_reveal && a.wipe_needs_pw);
     assert!(!a.allow_arg_secrets && a.capture_protect && a.update == UpdateMode::Off);
     // deleting only the key file, or only the auth lines, is caught by the MAC rule as before
     let (p2, text2) = protected_file();
@@ -168,6 +171,8 @@ fn a_3_0_0_mac_without_lock_on_focus_loss_still_opens() {
     let old = hex(&mac_of_v1(&key, &s));
     let new = hex(&s.auth.as_ref().unwrap().mac);
     assert_ne!(old, new);
+    remove_guard(&p).unwrap();
+    let text = text.replace("auth_guard = 1\n", "");
     std::fs::write(&p, text.replace(&new, &old)).unwrap();
     let back = Settings::load_from(&p);
     assert!(!back.tampered && back.auth.is_some(), "the MAC 3.0.0 wrote is accepted");
@@ -218,7 +223,7 @@ fn unlocked_ui_save_does_not_reseal_edits_from_an_unverified_file() {
     let mut ui = base.clone();
     ui.show_hidden = true;
     let saved = ui.save_merged(&base, &p, Some(&u)).unwrap();
-    assert!(saved.tampered && saved.protected_is_default());
+    assert!(!saved.tampered && !saved.allow_arg_secrets && saved.auth.is_some());
     assert!(!Settings::load_from(&p).allow_arg_secrets);
     std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
 }
@@ -303,7 +308,8 @@ fn switching_secure_delete_off_by_editing_the_file_is_noticed() {
     let s = Settings::load_from(&p);
     let key = read_key(&p).unwrap();
     let (old, new) = (hex(&mac_of_v1(&key, &s)), hex(&s.auth.as_ref().unwrap().mac));
-    let v1 = text.replace(&new, &old);
+    remove_guard(&p).unwrap();
+    let v1 = text.replace(&new, &old).replace("auth_guard = 1\n", "");
     std::fs::write(&p, &v1).unwrap();
     assert!(!Settings::load_from(&p).tampered, "the 3.0.0 MAC itself is accepted");
     std::fs::write(&p, v1.replace("wipe_needs_settings_pw = true", "wipe_needs_settings_pw = false")).unwrap();
@@ -314,4 +320,71 @@ fn switching_secure_delete_off_by_editing_the_file_is_noticed() {
     let t = Settings::load_from(&p);
     assert!(!t.tampered && t.wipe_needs_pw && t.auth.is_some());
     let _ = std::fs::remove_dir_all(p.parent().unwrap());
+}
+
+#[test]
+fn optional_encryption_lock_covers_defaults_and_rejects_unauthorized_reset() {
+    let (p, _) = protected_file();
+    let mut s = Settings::load_from(&p);
+    s.default_pim = 8;
+    s.save_to(&p).unwrap();
+    let mut s = Settings::load_from(&p);
+    s.protect_encryption = true;
+    assert!(s.save_to(&p).is_err());
+    let u = unlock(&s, b"owner settings password").unwrap();
+    s.save_to_with(&p, Some(&u)).unwrap();
+    let s = Settings::load_from(&p);
+    for field in 0..7 {
+        let mut t = s.clone();
+        match field {
+            0 => t.strength = crate::compress::Strength::Fast,
+            1 => t.default_pim = 1,
+            2 => t.keyfile_kib += 1,
+            3 => t.shred_default = true,
+            4 => t.naming = crate::settings::Naming::Replace,
+            5 => t.protect_encryption = false,
+            _ => t.reset_protected(),
+        }
+        assert!(t.save_to(&p).is_err(), "field {field}");
+    }
+    let mut ui = s.clone();
+    ui.ui_scale = 130;
+    assert_eq!(ui.save_merged(&s, &p, None).unwrap().default_pim, 8);
+    assert!(!Settings::load_from(&p).tampered);
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn replay_and_replacement_of_both_files_require_the_previous_owner() {
+    let (p, first) = protected_file();
+    let mut s = Settings::load_from(&p);
+    let u = unlock(&s, b"owner settings password").unwrap();
+    s.protect_encryption = true;
+    s.default_pim = 20;
+    s.save_to_with(&p, Some(&u)).unwrap();
+    std::fs::write(&p, first).unwrap();
+    let replay = Settings::load_from(&p);
+    assert!(replay.tampered && replay.protect_encryption);
+    let q = file();
+    let mut other = Settings::default();
+    let v = set_password(&mut other, b"different settings", None).unwrap();
+    other.allow_arg_secrets = true;
+    other.save_to_with(&q, Some(&v)).unwrap();
+    std::fs::copy(&q, &p).unwrap();
+    std::fs::copy(key_path(&q), key_path(&p)).unwrap();
+    let locked = Settings::load_from(&p);
+    assert!(locked.tampered && locked.protect_encryption && !locked.allow_arg_secrets);
+    assert!(locked.save_to(&p).is_err());
+    assert!(other.save_to_with(&p, Some(&v)).is_err());
+    assert!(crate::settings::delete_file_with(&p, Some(&v)).is_err());
+    let recovered = unlock(&locked, b"owner settings password").unwrap();
+    let saved = locked.save_merged(&locked, &p, Some(&recovered)).unwrap();
+    assert!(saved.protect_encryption && !saved.tampered);
+    assert_eq!(saved, Settings::load_from(&p));
+    std::fs::write(guard::path(&p).unwrap(), b"corrupt").unwrap();
+    assert!(Settings::load_from(&p).data_error.is_some());
+    assert!(saved.save_to_with(&p, Some(&recovered)).is_err());
+    for f in [p, q] {
+        std::fs::remove_dir_all(f.parent().unwrap()).unwrap();
+    }
 }

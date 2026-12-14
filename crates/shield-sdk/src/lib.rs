@@ -132,6 +132,10 @@ unsafe fn credentials(
         return Err(invalid("Normalized password exceeds 256 bytes."));
     }
     if encrypt {
+        // Preserve legacy input for recovery. GUI and CLI omit control characters.
+        if s.chars().any(char::is_control) {
+            return Err(invalid("New passwords cannot include control characters."));
+        }
         let check = engine::check_new_password(s, None, false, c.pim, !files.is_empty());
         let reason = check.all().next().cloned();
         if let Some(reason) = reason {
@@ -305,6 +309,11 @@ mod tests {
             assert!(credentials(&c, false).is_err());
             c.password_len = 1;
             assert_eq!(credentials(&c, true).err().unwrap().0, POLICY);
+            assert!(credentials(&c, false).is_ok());
+            let tabbed = b"Violet9!Harbor37=\tMaple#Kite";
+            c.password = tabbed.as_ptr();
+            c.password_len = tabbed.len();
+            assert_eq!(credentials(&c, true).err().unwrap().0, 1);
             assert!(credentials(&c, false).is_ok());
             c.pim = 65;
             assert!(credentials(&c, false).is_err());

@@ -42,13 +42,14 @@ pub fn view(ui: &mut egui::Ui, sh: &mut Shell) {
                 ui.selectable_value(&mut sh.set_cat, c, RichText::new(s).size(15.0));
             }
             ui.add_space(12.0);
-            if ui.button(t("set.reset_cat")).clicked() {
+            let can_reset = sh.set_cat != Category::Encryption || !sh.encryption_locked();
+            if ui.add_enabled(can_reset, egui::Button::new(t("set.reset_cat"))).on_disabled_hover_text(t("set.enc_locked")).clicked() {
                 sh.reset_preferences(Some(sh.set_cat));
             }
             if ui.button(t("set.reset_all")).clicked() {
                 sh.reset_preferences(None);
             }
-            let can_delete = !sh.auth.busy() && (sh.set.auth.is_none() || sh.unlocked.is_some());
+            let can_delete = sh.set.data_error.is_none() && !sh.auth.busy() && (sh.set.auth.is_none() || sh.unlocked.is_some());
             if ui.add_enabled(can_delete, egui::Button::new(t("set.delete_file"))).on_disabled_hover_text(t("set.pw_locked_hint")).on_hover_text(t("set.delete_file_hover")).clicked() {
                 match delete_file_with(&sh.settings_file, sh.unlocked.as_ref()) {
                     Ok(()) => sh.settings_deleted(),
@@ -66,7 +67,18 @@ pub fn view(ui: &mut egui::Ui, sh: &mut Shell) {
         ui.vertical(|ui| match sh.set_cat {
             Category::General => general(ui, &mut sh.set),
             Category::Security => security(ui, sh),
-            Category::Encryption => encryption(ui, &mut sh.set, locked),
+            Category::Encryption => {
+                let protect = sh.encryption_locked();
+                if locked {
+                    if protect {
+                        warn(ui, t("set.enc_locked"));
+                    }
+                    if ui.button(t("set.enc_security")).clicked() {
+                        sh.set_cat = Category::Security;
+                    }
+                }
+                ui.add_enabled_ui(!protect, |ui| encryption(ui, &mut sh.set, locked));
+            }
             Category::Explorer => explorer(ui, sh),
             Category::Update => {
                 section(ui, t("set.cat_update"), |ui| sh.updater.settings(ui, locked, &mut sh.set.update));
@@ -102,7 +114,13 @@ pub fn env_off_note(ui: &mut egui::Ui, what: &str, why: &str) {
 
 fn security(ui: &mut egui::Ui, sh: &mut Shell) {
     let allow = sh.set.allow_reveal;
-    section(ui, t("set.pw_title"), |ui| sh.auth.view(ui, &mut sh.set, &mut sh.unlocked, allow));
+    section(ui, t("set.pw_title"), |ui| {
+        if let Some(error) = &sh.set.data_error {
+            warn(ui, error);
+        } else {
+            sh.auth.view(ui, &mut sh.set, &mut sh.unlocked, allow);
+        }
+    });
     let locked = sh.unlocked.is_none();
     let s = &mut sh.set;
     if locked {
@@ -214,6 +232,10 @@ fn security_protected(ui: &mut egui::Ui, s: &mut Settings) {
         hint(ui, t("set.recent_hint"));
         ui.checkbox(&mut s.strict_motw, t("set.strict_motw"));
         hint(ui, t("set.motw_hint"));
+    });
+    section(ui, t("set.cat_encryption"), |ui| {
+        ui.checkbox(&mut s.protect_encryption, t("set.enc_lock"));
+        hint(ui, t("set.enc_lock_hint"));
     });
     section(ui, t("set.wipe_section"), |ui| {
         ui.checkbox(&mut s.wipe_needs_pw, t("set.wipe_pw"));

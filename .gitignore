@@ -2,6 +2,8 @@
 
 # build output
 /target/
+/tmp/
+/output/
 __pycache__/
 *.pyc
 /dist/
@@ -44,7 +46,8 @@ private-keys-v1.d/
 .env.*
 
 # Shield working files that may appear next to test data
-*.shd
+*.[sS][hH][dD]
+*.[sS][hH][dD].[0-9][0-9][0-9][0-9][0-9][0-9]
 !/crates/shield-core/tests/fixtures/**
 .shd_*
 *.part

@@ -80,8 +80,18 @@ pub fn apply_key(buf: &mut SecretBuf, code: KeyCode, mods: KeyModifiers) -> Step
     }
 }
 
+pub fn input_mode(reveal: bool, allowed: bool) -> Result<Mode, String> {
+    if reveal && !allowed {
+        return Err(t("cli.reveal_blocked").into());
+    }
+    Ok(if reveal { Mode::Reveal } else { Mode::Hidden })
+}
+
 /// Reads one secret from the terminal. Refuses when standard input is not a terminal.
 pub fn read(prompt: &str, mode: Mode) -> Result<SecretBuf, String> {
+    if mode == Mode::Reveal && !std::io::stderr().is_terminal() {
+        return Err(t("cli.reveal_blocked").into());
+    }
     if !std::io::stdin().is_terminal() {
         return Err(t("cli.no_tty").into());
     }
@@ -147,6 +157,13 @@ pub fn from_arg(v: &mut String, allowed_in_settings: bool, allowed_now: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reveal_respects_preference() {
+        assert!(input_mode(true, false).is_err());
+        assert_eq!(input_mode(false, false), Ok(Mode::Hidden));
+        assert_eq!(input_mode(true, true), Ok(Mode::Reveal));
+    }
 
     #[test]
     fn keys_edit_the_buffer() {

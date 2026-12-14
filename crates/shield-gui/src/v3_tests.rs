@@ -22,6 +22,67 @@ fn draw(a: &mut EncApp, frames: usize) {
 }
 
 #[test]
+fn update_check_sits_left_of_the_manager_at_multiple_widths() {
+    let ctx = egui::Context::default();
+    crate::theme::load_fonts(&ctx);
+    let mut a = EncApp::new(Settings::default(), Start::Default);
+    crate::theme::apply(&ctx, &a.sh.set);
+    for width in [1040.0, 800.0, 590.0, 420.0] {
+        for _ in 0..3 {
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 560.0)));
+            let _ = ctx.run(egui::RawInput { screen_rect, ..Default::default() }, |ctx| crate::enc_views::frame(&mut a, ctx));
+        }
+        let (update, manager): (egui::Rect, egui::Rect) = ctx.data(|d| d.get_temp(egui::Id::new("top_actions"))).unwrap();
+        assert!(update.left() > 0.0 && update.right() < manager.left() && manager.right() <= width);
+        assert!((manager.top() - update.top()).abs() < 1.0);
+        assert!(update.top() < 32.0);
+    }
+}
+
+#[test]
+fn explicit_decryption_keeps_all_paths_including_renamed_files() {
+    let mut app = EncApp::new(Settings::default(), Start::decrypt(vec!["renamed.bin".into(), "second.shd".into(), "second.shd".into()]));
+    assert_eq!(app.tab, Tab::Decrypt);
+    assert_eq!(app.selected, Some("renamed.bin".into()));
+    assert_eq!(app.more, vec![PathBuf::from("second.shd")]);
+    assert!(app.items.is_empty());
+    app.add_items((0..4_000).map(|i| PathBuf::from(format!("{i}.shd"))).collect(), true);
+    draw(&mut app, 2);
+    assert_eq!(app.more.len(), 4_001);
+}
+
+#[test]
+fn locked_encryption_defaults_survive_reset_and_dont_force_removal() {
+    let set = Settings { protect_encryption: true, default_pim: 26, keyfile_kib: 45, shred_default: true, ..Settings::default() };
+    let mut app = EncApp::new(set, Start::Settings);
+    app.sh.set_cat = Category::Encryption;
+    assert!(app.sh.encryption_locked());
+    app.sh.reset_preferences(Some(Category::Encryption));
+    app.sh.reset_preferences(None);
+    assert!(app.sh.set.protect_encryption && app.sh.set.shred_default);
+    assert_eq!((app.sh.set.default_pim, app.sh.set.keyfile_kib), (26, 45));
+    app.keep_original = true;
+    assert!(!app.shred_enabled());
+    assert!(app.sh.set.shred_default);
+    draw(&mut app, 2);
+}
+
+#[test]
+fn completed_batch_items_keep_diagnostics_until_lock() {
+    let mut app = EncApp::new(Settings::default(), Start::Default);
+    let path = std::path::Path::new("sample.shd");
+    app.batch_results.record(path, &Ok("completed with warnings".into()));
+    app.batch_results.record(path, &Err("interrupted".into()));
+    assert!(app.batch_results.entries()[0].contains("completed with warnings"));
+    assert!(app.batch_results.entries()[1].contains("interrupted"));
+    app.show_results = true;
+    draw(&mut app, 2);
+    app.clear_secrets();
+    assert!(app.batch_results.entries().is_empty());
+    assert!(!app.show_results);
+}
+
+#[test]
 fn explorer_multi_selection_asks_separately_or_bundled() {
     let d = tmpdir();
     let (f1, f2) = (d.join("a.txt"), d.join("b.txt"));

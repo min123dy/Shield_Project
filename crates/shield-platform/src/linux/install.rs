@@ -11,8 +11,8 @@
 //!   helper cannot be used to copy a file only root may read. The folders are 0711 (others may
 //!   pass through but not list them) and the copies 0600; only after the copies were verified is
 //!   package.deb made 0644, because apt reads it as its `_apt` user.
-//! * Running as an AppImage (`$APPIMAGE` set): the new AppImage is written next to the old one
-//!   (0755, fsync), its SHA-256 compared once more with the signed manifest, and renamed over it.
+//! * Running as a verified AppImage launch: the new AppImage is written next to the old one
+//!   (no broader access, fsync), its SHA-256 compared with the signed manifest, and renamed over it.
 //!   No privileges needed when the file is the user's own.
 //! * Anything else (static console binary, cargo install): not updated automatically.
 
@@ -20,7 +20,7 @@ use crate::{PResult, PlatformError};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,49 +40,104 @@ pub const UPDATE_ROOT: &str = "/var/lib/shield/update";
 pub const PRIVATE_DIR_MODE: u32 = 0o711;
 pub const PKG_FILE: &str = "package.deb";
 
-/// The AppImage being run, when it is a regular file owned by this user.
+fn same_object(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    (a.dev(), a.ino()) == (b.dev(), b.ino())
+}
+
+fn inside_image(exe: &Path, dir: &Path) -> bool {
+    dir.is_absolute() && dir.parent().is_some() && (exe == dir.join("usr/bin/shield") || exe == dir.join("usr/bin/shield-gui"))
+}
+
+/// The Type 2 runtime retains the mount directory on fd 1023. In
+/// extract-and-run mode the runtime itself waits as the parent process.
+/// An unrelated AppImage may have launched an installed Shield binary.
+fn runtime_matches(dir: &Path, image: &fs::Metadata) -> bool {
+    let mounted = fs::metadata("/proc/self/fd/1023")
+        .is_ok_and(|m| m.is_dir() && fs::metadata(dir).is_ok_and(|d| same_object(&m, &d)));
+    mounted || fs::metadata(format!("/proc/{}/exe", std::os::unix::process::parent_id())).is_ok_and(|m| same_object(&m, image))
+}
+
+/// AppRun holds fd 9 open until exit. Recheck the file identity and type
+/// both before the download and immediately before an approved replacement.
+fn image_matches(p: &Path, held: &fs::Metadata) -> bool {
+    if !p.is_absolute() || !held.is_file() || held.uid() != unsafe { libc::geteuid() } || held.mode() & 0o100 == 0 {
+        return false;
+    }
+    let Ok(file) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p) else { return false };
+    let mut header = [0u8; 11];
+    file.metadata().is_ok_and(|m| same_object(&m, held)) && file.read_exact_at(&mut header, 0).is_ok() && &header[..4] == b"\x7fELF" && &header[8..] == b"AI\x02"
+}
+
 fn appimage() -> Option<PathBuf> {
+    if std::env::var_os("SHIELD_APPIMAGE_BOUND").as_deref() != Some(OsStr::new("1")) {
+        return None;
+    }
+    let dir = PathBuf::from(std::env::var_os("APPDIR")?).canonicalize().ok()?;
+    if !inside_image(&std::env::current_exe().ok()?, &dir) {
+        return None;
+    }
     let p = PathBuf::from(std::env::var_os("APPIMAGE")?);
-    let m = fs::symlink_metadata(&p).ok()?;
-    (p.is_absolute() && m.file_type().is_file() && m.uid() == unsafe { libc::geteuid() }).then_some(p)
+    let held = fs::metadata("/proc/self/fd/9").ok()?;
+    (runtime_matches(&dir, &held) && image_matches(&p, &held)).then_some(p)
+}
+
+/// A mount or extraction directory can disappear when the process exits.
+/// Store the outer launcher in desktop entries, or decline registration.
+pub(super) fn desktop_program(exe: &Path) -> PResult<PathBuf> {
+    let dir = std::env::var_os("APPDIR").and_then(|d| PathBuf::from(d).canonicalize().ok());
+    if dir.as_ref().is_some_and(|d| inside_image(exe, d)) || exe.components().any(|c| c.as_os_str().as_encoded_bytes().starts_with(b".mount_")) {
+        return appimage().ok_or(PlatformError::Unsupported("cannot confirm the AppImage launcher path"));
+    }
+    Ok(exe.to_owned())
+}
+
+fn deb_program(exe: &Path) -> bool {
+    matches!(exe.to_str(), Some("/usr/bin/shield" | "/usr/bin/shield-gui" | "/usr/lib/shield/shield" | "/usr/lib/shield/shield-gui"))
 }
 
 fn from_deb() -> bool {
-    std::env::current_exe().is_ok_and(|e| e.starts_with("/usr/bin") || e.starts_with("/usr/lib/shield")) && Path::new("/var/lib/dpkg/info/shield.list").exists()
+    std::env::current_exe().is_ok_and(|e| deb_program(&e)) && Path::new("/var/lib/dpkg/info/shield.list").is_file()
 }
 
 pub fn package_kind() -> Option<&'static str> {
-    if appimage().is_some() {
-        Some("AppImage")
-    } else if from_deb() {
+    if from_deb() {
         Some("deb")
+    } else if appimage().is_some() {
+        Some("AppImage")
     } else {
         None
     }
 }
 
-
 pub(super) fn replace_appimage(new: &Path, target: &Path, check: &dyn Fn(&Path) -> bool) -> io::Result<()> {
+    let before = fs::symlink_metadata(target)?;
+    if !before.is_file() {
+        return Err(io::Error::other("expected a regular AppImage file"));
+    }
     let dir = target.parent().ok_or_else(|| io::Error::other("no folder"))?;
     let tmp = dir.join(format!(".{}.new", target.file_name().unwrap_or(OsStr::new("Shield")).to_string_lossy()));
     // A pre-existing .new file can belong to the user or to a concurrent updater.
     // Only clean up after this invocation has successfully created its own file.
     let mut dst = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).custom_flags(libc::O_NOFOLLOW).open(&tmp)?;
+    let created = dst.metadata()?;
+    let ours = || fs::symlink_metadata(&tmp).is_ok_and(|m| same_object(&m, &created));
     let r = (|| {
         let mut src = File::open(new)?;
         io::copy(&mut src, &mut dst)?;
         dst.flush()?;
-        dst.set_permissions(fs::Permissions::from_mode(0o755))?;
+        dst.set_permissions(fs::Permissions::from_mode(before.mode() & 0o755))?;
         dst.sync_all()?;
-        drop(dst);
         // 3.1.0 #1: the file about to replace the program is the one the manifest lists
         if !check(&tmp) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "copied AppImage does not match the signed manifest"));
         }
+        if !ours() || !same_object(&before, &fs::symlink_metadata(target)?) {
+            return Err(io::Error::other("the AppImage or staged copy changed during the update"));
+        }
         fs::rename(&tmp, target)?;
         File::open(dir)?.sync_all()
     })();
-    if r.is_err() {
+    if r.is_err() && ours() {
         let _ = fs::remove_file(&tmp);
     }
     r
@@ -96,7 +151,8 @@ pub fn install_package(pkg: &Path, check: &dyn Fn(&Path) -> bool) -> PResult<Ins
     match (ext, package_kind()) {
         ("AppImage", Some("AppImage")) => {
             let target = appimage().ok_or(PlatformError::Unsupported("not running as an AppImage"))?;
-            replace_appimage(pkg, &target, check).map_err(|x| if x.kind() == io::ErrorKind::InvalidData { PlatformError::Failed(x.to_string()) } else { x.into() })?;
+            let confirm = |p: &Path| check(p) && appimage().as_ref() == Some(&target);
+            replace_appimage(pkg, &target, &confirm).map_err(|x| if x.kind() == io::ErrorKind::InvalidData { PlatformError::Failed(x.to_string()) } else { x.into() })?;
             Ok(Installed::Done)
         }
         _ => Err(PlatformError::Unsupported("this installation cannot be updated automatically")),
@@ -243,4 +299,50 @@ pub fn run_update_helper(files: &[&Path; 4]) -> PResult<i32> {
     let mut args: Vec<&OsStr> = vec![OsStr::new(HELPER_ARG)];
     args.extend(files.iter().map(|f| f.as_os_str()));
     Ok(super::sys::run_privileged(exe, &args)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_inherited_environment_cannot_change_the_installed_path() {
+        let root = Path::new("/tmp/.mount_Shield");
+        for exe in ["/usr/bin/shield", "/usr/bin/shield-gui", "/home/me/shield", "/tmp/.mount_Shield/usr/bin/other"] {
+            assert!(!inside_image(Path::new(exe), root));
+        }
+        assert!(!inside_image(Path::new("/usr/bin/shield"), Path::new("/")));
+        assert!(inside_image(&root.join("usr/bin/shield-gui"), root));
+        assert!(inside_image(&root.join("usr/bin/shield"), root));
+        assert!(deb_program(Path::new("/usr/bin/shield-gui")));
+        assert!(!deb_program(Path::new("/usr/bin/shield-console")));
+        assert!(!deb_program(&root.join("usr/bin/shield")));
+        assert_eq!(desktop_program(Path::new("/usr/bin/shield-gui")).unwrap(), Path::new("/usr/bin/shield-gui"));
+        assert!(desktop_program(&root.join("usr/bin/shield-gui")).is_err());
+    }
+
+    #[test]
+    fn launcher_ownership_alone_does_not_authorize_replacement() {
+        let dir = std::env::temp_dir().join(format!("shield-image-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("Shield.AppImage");
+        let link = dir.join("alias");
+        fs::write(&path, b"ordinary user document").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        let held = File::open(&path).unwrap();
+        assert!(!image_matches(&path, &held.metadata().unwrap()));
+        fs::write(&path, b"\x7fELF\x02\x01\x01\x00AI\x02").unwrap();
+        assert!(image_matches(&path, &held.metadata().unwrap()));
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(!image_matches(&link, &held.metadata().unwrap()));
+        let other = dir.join("other");
+        fs::copy(&path, &other).unwrap();
+        assert!(!image_matches(&other, &held.metadata().unwrap()));
+        assert!(replace_appimage(&other, &path, &|_| {
+            fs::rename(&other, &path).unwrap();
+            true
+        }).is_err());
+        assert!(!image_matches(&path, &held.metadata().unwrap()));
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

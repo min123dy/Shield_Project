@@ -36,6 +36,59 @@ fn shred_checked_removes_listed_file_and_refuses_changed_ones() {
 }
 
 #[test]
+fn changed_and_linked_readonly_originals_keep_their_permissions() {
+    let d = dir();
+    let changed = d.join("changed");
+    let linked = d.join("linked");
+    let mut m = Manifest::default();
+    for path in [&changed, &linked] {
+        fs::write(path, b"initial").unwrap();
+        Manifest::scan(path, "", &mut m).unwrap();
+    }
+    fs::write(&changed, b"new contents").unwrap();
+    fs::hard_link(&linked, d.join("alias")).unwrap();
+    for path in [&changed, &linked] {
+        let mut perm = fs::metadata(path).unwrap().permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(path, perm).unwrap();
+    }
+    assert!(matches!(shred_checked(&m.files[0], Passes::Three, false), Err(ShredSkip::Changed)));
+    assert!(matches!(shred_checked(&m.files[1], Passes::Three, false), Err(ShredSkip::HardLink)));
+    for path in [&changed, &linked] {
+        assert!(fs::metadata(path).unwrap().permissions().readonly());
+        let attrs = shield_platform::fs::open_attrs(path).unwrap();
+        shield_platform::fs::clear_readonly(&attrs).unwrap();
+    }
+    assert_eq!(fs::read(changed).unwrap(), b"new contents");
+    assert_eq!(fs::read(linked).unwrap(), b"initial");
+    let _ = fs::remove_dir_all(d);
+}
+
+#[test]
+fn restoring_permissions_uses_the_original_handle() {
+    let d = dir();
+    let path = d.join("sample");
+    fs::write(&path, b"sample").unwrap();
+    let mut perm = fs::metadata(&path).unwrap().permissions();
+    perm.set_readonly(true);
+    fs::set_permissions(&path, perm.clone()).unwrap();
+    {
+        let f = shield_platform::fs::open_attrs(&path).unwrap();
+        let _restore = RestorePermissions::for_readonly(f, &path).unwrap();
+        let current = fs::metadata(&path).unwrap().permissions();
+        assert!(!current.readonly());
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(current.mode() & 0o022, 0);
+        }
+    }
+    assert_eq!(fs::metadata(&path).unwrap().permissions(), perm);
+    shield_platform::fs::clear_readonly(&shield_platform::fs::open_attrs(&path).unwrap()).unwrap();
+    let _ = fs::remove_dir_all(d);
+}
+
+#[test]
 fn replace_and_shred_leaves_only_the_new_file() {
     let d = dir();
     let (t, n) = (d.join("box.shd"), d.join("new.part"));

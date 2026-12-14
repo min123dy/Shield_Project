@@ -44,7 +44,7 @@ fn gui(items: &[String]) -> i32 {
     let start = match items.first().map(String::as_str) {
         None => Start::Default,
         Some("encrypt") => Start::Encrypt { items: rest().collect(), dropped: 0 },
-        Some("decrypt") => Start::Decrypt(rest().next()),
+        Some("decrypt") => Start::decrypt(rest().collect()),
         Some("explorer") => Start::Explorer(rest().next()),
         Some("settings") => Start::Settings,
         Some("open") if items.len() == 2 => Start::Explorer(rest().next()),

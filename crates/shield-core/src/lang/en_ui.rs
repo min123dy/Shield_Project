@@ -1,6 +1,16 @@
 //! English: screens, dialogs and settings (same keys as ko_ui.rs).
 
 pub static T: crate::i18n::Table = &[
+    ("set.guard_failed", "Settings were replaced or their protection could not be verified. Safe defaults are in use. Enter the original settings password to recover, or restore the original settings and protection files."),
+    ("cli.reveal_blocked", "Password display is disabled or standard error is not a terminal. Run without --reveal."),
+    ("set.enc_lock", "Require the settings password to change encryption defaults"),
+    ("set.enc_lock_hint", "Protect compression, default PIM, key file size, source removal defaults and naming. Create a settings password or unlock it under Settings > Security."),
+    ("set.enc_locked", "Encryption defaults are locked. Unlock them in Settings > Security."),
+    ("set.enc_security", "Open security settings"),
+    ("upd.top", "Check for updates"),
+    ("batch.details", "Item results"),
+    ("batch.detail_hint", "Review the item results for warnings and output paths."),
+    ("batch.mixed", "The selection mixes plain files and containers. Add the intended items from the encryption or decryption tab."),
     ("gen.title", "Password generator"),
     ("gen.invalid", "Choose 8 to 256 characters and at least one character set."),
     ("gen.upper", "Uppercase"),
@@ -369,7 +379,7 @@ pub static T: crate::i18n::Table = &[
     ("set.lock_hint", "Typed passwords and the open container list are wiped. During a task this happens after it ends."),
     ("set.wipe_section", "Secure delete"),
     ("set.wipe_pw", "Ask for the settings password before secure delete"),
-    ("set.wipe_pw_hint", "Applies when a settings password is set (the window and shield wipe, every time). Switching it off needs the settings password. Deleting the settings file (forgotten password) removes this protection too, and programs running as the same user can delete files without Shield."),
+    ("set.wipe_pw_hint", "Applies when a settings password is set (the window and shield wipe, every time). Switching it off needs the settings password. Shield checks for replaced settings on protected profiles. Other programs running as the same user can still delete files independently."),
     ("set.input", "Input"),
     ("set.reveal", "Allow the password [Show] button"),
     ("set.clipboard", "Clear the clipboard when a task starts after a password was pasted"),

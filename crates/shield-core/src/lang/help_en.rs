@@ -69,7 +69,7 @@ pub const ENC_USAGE: Sections = &[
         "Command line (console)",
         &[
             "\u{2022} In a terminal, shield help lists the commands: encrypt, decrypt, list, add, remove, change-password, rekey, keyfile, verify, update, entropy, version, gui.",
-            "\u{2022} Passwords are read without echo. --reveal shows them on a separate screen that is cleared with the scrollback after Enter.",
+            "\u{2022} Passwords are hidden by default. --reveal needs a terminal and permission to show passwords. Screen and terminal recordings can retain them.",
             "\u{2022} Passwords as arguments (--password) are off by default; they need the setting and --allow-arg-secrets, with a warning every time. Environment variables and files are not accepted.",
             "\u{2022} Console commands never use mouse, keyboard timing or window entropy. The OS random generator is always the base.",
         ],
@@ -77,7 +77,7 @@ pub const ENC_USAGE: Sections = &[
     (
         "Updates and integrity",
         &[
-            "\u{2022} Settings > Updates: off (default), check only, or download automatically. Installing is always asked first.",
+            "\u{2022} Check for updates at the top right. Settings > Updates offers automatic checks and downloads. Installation requires confirmation.",
             "\u{2022} GitHub releases are checked over HTTPS; the OpenPGP signature and the SHA-256 are verified with the built-in key before anything runs. On a failure the download is deleted. Same or older versions are never installed.",
             "\u{2022} [Check program integrity] verifies the .sig next to the program. Compare the key fingerprint shown with the one the developer published.",
         ],
@@ -138,7 +138,7 @@ pub const ALGO_ROWS: Rows = &[
     ("Randomness", "The OS CSPRNG is always the base (failure stops the task) \u{00B7} timers, jitter, system statistics, mouse etc. are only mixed into a SHA3-512 pool \u{00B7} SHAKE256 output"),
     ("Temporary data", "SecTemp: blocks encrypted under a new key per task (index and counter authenticated), deleted afterwards"),
     ("Concurrent use", "Inter-process lock per container (Windows LockFileEx, Linux flock): writing exclusive, reading shared"),
-    ("Settings protection", "Security settings locked by the settings password: Argon2id 128 MiB \u{00B7} HMAC-SHA3-512 detects edits of the settings file"),
+    ("Settings protection", "Settings > Security also lets you lock encryption defaults. An additional profile record helps detect settings replacement."),
     ("Update signatures", "OpenPGP detached signatures (rPGP) \u{00B7} built-in public key \u{00B7} SHA-256 from a signed manifest \u{00B7} HTTPS (rustls)"),
 ];
 

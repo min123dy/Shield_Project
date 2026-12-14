@@ -105,6 +105,13 @@ fn file_folder_empty_and_hangul_roundtrip() {
     assert_eq!(sha3(&r.join("하위").join("big.bin")), sha3(&src.join("하위").join("big.bin")));
     assert_eq!(fs::read(r.join("empty.bin")).unwrap().len(), 0);
     assert!(r.join("하위").join("빈 폴더").is_dir());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for p in [&r, &r.join("하위"), &r.join("하위/빈 폴더"), &r.join("하위/big.bin")] {
+            assert_eq!(fs::metadata(p).unwrap().permissions().mode() & 0o077, 0);
+        }
+    }
     assert_eq!(listing(&out), vec!["문서 폴더".to_string()]);
     // second time: the name exists, so the folder gets a suffix
     dec(&dst, &out, &c).unwrap();
@@ -117,7 +124,42 @@ fn file_folder_empty_and_hangul_roundtrip() {
     do_encrypt(&f, &fd, &c, &opts()).unwrap();
     dec(&fd, &out, &c).unwrap();
     assert_eq!(fs::read(out.join("빈.txt")).unwrap().len(), 0);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(out.join("빈.txt")).unwrap().permissions().mode() & 0o077, 0);
+    }
     let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn standalone_outputs_cannot_be_named_like_parts() {
+    let dir = tmpdir();
+    let source = dir.join("data.txt");
+    fs::write(&source, b"original").unwrap();
+    for name in ["backup.shd.000002", "backup.SHD.000001"] {
+        let dst = dir.join(name);
+        let err = do_encrypt(&source, &dst, &cred("test password", 0), &opts()).unwrap_err();
+        assert_eq!(err, tf("vol.conflict", &[&dst.display()]));
+        assert!(!dst.exists());
+    }
+    assert_eq!(fs::read(source).unwrap(), b"original");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn split_success_includes_cleanup_warnings_in_this_job() {
+    let d = tmpdir();
+    let (part, file) = PartGuard::create(d.join("full.part")).unwrap();
+    drop(file);
+    fs::rename(&part.path, d.join("moved")).unwrap();
+    fs::write(&part.path, b"other").unwrap();
+    let mut message = String::from("done");
+    part.finish_split(&mut message);
+    assert!(message.contains("full.part"));
+    assert!(take_cleanup_warnings().is_empty());
+    assert_eq!(fs::read(d.join("full.part")).unwrap(), b"other");
+    let _ = fs::remove_dir_all(d);
 }
 
 #[test]

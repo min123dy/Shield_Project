@@ -95,8 +95,14 @@ impl EncApp {
         }
         self.kf_only_ack = false;
         self.shred_ack = false;
-        self.spawn(t("job.encrypt"), stages, move || {
+        self.spawn(t("job.encrypt"), stages, move |log| {
             let c = Cred { pw, kf: keyfile_opt(&kfs)?, pim };
+            for path in &roots {
+                check_cancel()?;
+                if std::fs::symlink_metadata(path).is_err() {
+                    return Err(crate::i18n::tf("multi.missing", &[&path.display()]));
+                }
+            }
             if recursive {
                 crate::keyfile::check_overlap(&kfs, &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>())?;
                 let files = crate::batch::collect(&roots, true, true)?;
@@ -118,7 +124,9 @@ impl EncApp {
                     break;
                 }
                 let ready = if recursive { crate::batch::check_file(&srcs[0]) } else { Ok(()) };
-                match ready.and_then(|()| do_encrypt_many(srcs, dst, &c, &opts)) {
+                let result = ready.and_then(|()| do_encrypt_many(srcs, dst, &c, &opts));
+                log.record(dst, &result);
+                match result {
                     Ok(_) => ok += 1,
                     Err(e) => {
                         let stop = is_cancel(&e);
@@ -154,7 +162,7 @@ impl EncApp {
         let pim = self.pim_of(self.custom_pim, self.pim);
         let d = DecOpts { strict_motw: self.sh.set.strict_motw };
         let stages = if check { vec![ST_SCAN, ST_CHECK] } else { vec![ST_SCAN, ST_DECRYPT, ST_EXTRACT] };
-        self.spawn(if check { t("batch.check_btn") } else { t("job.decrypt") }, stages, move || {
+        self.spawn(if check { t("batch.check_btn") } else { t("job.decrypt") }, stages, move |log| {
             let c = Cred { pw, kf: keyfile_opt(&kfs)?, pim };
             let files = crate::batch::collect(&roots, recursive, false)?;
             let mut failures = Vec::new();
@@ -171,6 +179,7 @@ impl EncApp {
                 if files.len() == 1 {
                     return result;
                 }
+                log.record(p, &result);
                 match result {
                     Ok(_) => completed += 1,
                     Err(e) => {
@@ -204,7 +213,7 @@ impl EncApp {
         } else {
             (t("job.change_pw"), vec![ST_REWRAP])
         };
-        self.spawn(title, stages, move || {
+        self.spawn(title, stages, move |_| {
             crate::keyfile::check_overlap(&nkf, &[&src])?;
             let old = Cred { pw: old_pw, kf: keyfile_opt(&okf)?, pim: opim };
             let new = Cred { pw: new_pw, kf: keyfile_opt(&nkf)?, pim: npim };
@@ -216,7 +225,7 @@ impl EncApp {
         let Some(d) = self.disk_drive.clone() else {
             return self.sh.msg(false, t("p.pick_drive"));
         };
-        self.spawn("TRIM", vec![ST_TRIM], move || {
+        self.spawn("TRIM", vec![ST_TRIM], move |_| {
             set_stage(ST_TRIM);
             match wipe::trim(&d) {
                 (true, m) => Ok(m),
@@ -234,7 +243,7 @@ impl EncApp {
         if trim {
             stages.push(ST_TRIM);
         }
-        self.spawn(t("job.wipe_free"), stages, move || {
+        self.spawn(t("job.wipe_free"), stages, move |_| {
             set_stage(ST_WIPE_FREE);
             let mut m = wipe::wipe_free_space(&d)?;
             if trim {
