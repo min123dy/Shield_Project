@@ -104,7 +104,7 @@ pub struct Settings {
     /// Secure delete (tab, `shield wipe`) asks for the settings password before it deletes, when a
     /// settings password is set. On by default; switching it off is a protected change.
     pub wipe_needs_pw: bool,
-    /// Require the settings password to change persisted encryption defaults.
+    /// On-disk MAC format flag from 3.4.1. Never use it to decide whether editing is allowed.
     pub protect_encryption: bool,
     /// Settings password (salt, verifier); None = no password set.
     pub auth: Option<crate::settings_auth::Auth>,
@@ -319,11 +319,13 @@ impl Settings {
                 (self.capture_protect, self.mouse_entropy, self.auto_lock_min) = (d.capture_protect, d.mouse_entropy, d.auto_lock_min);
                 (self.lock_on_minimize, self.lock_on_focus_loss, self.allow_reveal) = (d.lock_on_minimize, d.lock_on_focus_loss, d.allow_reveal);
                 (self.clipboard_clear, self.recent_files, self.strict_motw) = (d.clipboard_clear, d.recent_files, d.strict_motw);
+                let previous = self.clone();
                 self.reset_protected();
+                self.copy_encryption_from(&previous);
             }
             Category::Encryption => {
                 (self.strength, self.default_pim, self.keyfile_kib) = (d.strength, d.default_pim, d.keyfile_kib);
-                (self.shred_default, self.naming) = (d.shred_default, d.naming);
+                (self.shred_default, self.naming, self.shred_passes) = (d.shred_default, d.naming, d.shred_passes);
             }
             Category::Update => {
                 self.unsuppress(EnvKey::Update);
@@ -344,10 +346,8 @@ impl Settings {
         (self.auto_lock_min, self.lock_on_minimize, self.allow_reveal, self.clipboard_clear) = (d.auto_lock_min, d.lock_on_minimize, d.allow_reveal, d.clipboard_clear);
         self.lock_on_focus_loss = d.lock_on_focus_loss;
         self.wipe_needs_pw = d.wipe_needs_pw;
-        if self.protect_encryption {
-            self.reset(Category::Encryption);
-        }
-        self.protect_encryption = false;
+        self.reset(Category::Encryption);
+        self.protect_encryption &= self.auth.is_some();
         self.entropy_disabled.clear();
     }
 
@@ -356,7 +356,21 @@ impl Settings {
     pub fn protected_is_default(&self) -> bool {
         let mut d = Settings::default();
         d.auth.clone_from(&self.auth);
-        d.mac_text() == self.mac_text()
+        // A password-protected file may use either MAC format. Its format
+        // marker is not an encryption preference and survives a reset.
+        d.protect_encryption = self.auth.is_some() && self.protect_encryption;
+        d.same_encryption_as(self) && d.mac_text() == self.mac_text()
+    }
+
+    pub(crate) fn same_encryption_as(&self, other: &Self) -> bool {
+        self.strength == other.strength && self.default_pim == other.default_pim
+            && self.keyfile_kib == other.keyfile_kib && self.shred_default == other.shred_default
+            && self.shred_passes == other.shred_passes && self.naming == other.naming
+    }
+
+    fn copy_encryption_from(&mut self, o: &Self) {
+        (self.strength, self.default_pim, self.keyfile_kib) = (o.strength, o.default_pim, o.keyfile_kib);
+        (self.shred_default, self.naming, self.shred_passes) = (o.shred_default, o.naming, o.shred_passes);
     }
 
     /// Takes over the protected values of `o` (used to undo a change the password did not allow).
@@ -368,10 +382,7 @@ impl Settings {
         (self.auto_lock_min, self.lock_on_minimize, self.allow_reveal, self.clipboard_clear) = (o.auto_lock_min, o.lock_on_minimize, o.allow_reveal, o.clipboard_clear);
         self.lock_on_focus_loss = o.lock_on_focus_loss;
         self.wipe_needs_pw = o.wipe_needs_pw;
-        if o.protect_encryption || self.protect_encryption {
-            (self.strength, self.default_pim, self.keyfile_kib) = (o.strength, o.default_pim, o.keyfile_kib);
-            (self.shred_default, self.naming) = (o.shred_default, o.naming);
-        }
+        self.copy_encryption_from(o);
         self.protect_encryption = o.protect_encryption;
         self.entropy_disabled.clone_from(&o.entropy_disabled);
         self.auth.clone_from(&o.auth);
@@ -381,7 +392,7 @@ impl Settings {
     /// alter: the 3.0.0 text (`protected_text`, kept as it was so 3.0.0 files keep their MAC) and
     /// the protected values added later, each only while it differs from its default (a file
     /// that never had the value gives the same text). Use this, never `protected_text` alone, for
-    /// MACs and comparisons.
+    /// MACs. Legacy MACs omit encryption defaults, so authorization checks them separately.
     pub fn mac_text(&self) -> String {
         let mut s = self.protected_text();
         if self.protect_encryption {

@@ -1,10 +1,10 @@
-# Shield SDK 3.4.1
+# Shield SDK 3.4.2
 
 [한국어](#한국어) · [English](#english) · [C ABI](#c-abi)
 
 ## 한국어
 
-3.4.1에서 새 비밀번호에는 제어문자를 사용할 수 없습니다. 예전에 탭 등을 사용한 파일은 기존 입력 그대로 SDK로 복원하세요. 분할하지 않는 파일은 조각 번호가 붙은 이름으로 저장할 수 없습니다.
+3.4.2에서 새 비밀번호에는 제어문자를 사용할 수 없습니다. 예전에 탭 등을 사용한 파일은 기존 입력 그대로 SDK로 복원하세요. 분할하지 않는 파일은 조각 번호가 붙은 이름으로 저장할 수 없습니다.
 
 앱과 같은 형식의 `.shd`를 만들고, 전체 암호문을 검증하거나 기존 폴더 안으로 복원합니다.
 Windows x64 패키지에는 `shield_sdk.dll`과 MSVC용 `shield_sdk.lib`가, Linux x86_64 패키지에는
@@ -31,7 +31,7 @@ Python의 `sdk.encrypt(src, dst, password, serpent=True)`를 사용하세요. �
 
 ## English
 
-Version 3.4.1 rejects control characters in new passwords and reserves numbered output names for split sets. Restore older files using the original SDK input, including any tabs.
+Version 3.4.2 rejects control characters in new passwords and reserves numbered output names for split sets. Restore older files using the original SDK input, including any tabs.
 
 Use the same container format as the desktop application. Verify the detached OpenPGP signature of the
 SDK archive with a previously trusted key before extraction. Place the library in a trusted application

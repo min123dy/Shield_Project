@@ -126,7 +126,7 @@ impl Shell {
     }
 
     pub fn encryption_locked(&self) -> bool {
-        (self.set.protect_encryption && self.unlocked.is_none()) || self.set.data_error.is_some()
+        self.unlocked.is_none() || self.set.auth.is_none() || self.set.data_error.is_some() || self.auth.busy()
     }
 
     pub fn reset_preferences(&mut self, category: Option<Category>) {

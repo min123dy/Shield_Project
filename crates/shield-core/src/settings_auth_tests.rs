@@ -274,7 +274,7 @@ fn oversized_key_and_settings_files_are_not_read() {
 fn the_secure_delete_password_switch_is_protected() {
     let (p, _) = protected_file();
     let s = Settings::load_from(&p);
-    assert!(s.wipe_needs_pw && s.mac_text() == s.protected_text(), "on by default: the 3.0.0 MAC text is unchanged");
+    assert!(s.wipe_needs_pw && !s.mac_text().contains("wipe_needs_settings_pw"), "the default adds no extra MAC line");
     // switching it off is a protected change: refused without the password, also through
     // "reset" (on is the default, so a reset can only switch it on)
     let mut off = s.clone();
@@ -323,18 +323,15 @@ fn switching_secure_delete_off_by_editing_the_file_is_noticed() {
 }
 
 #[test]
-fn optional_encryption_lock_covers_defaults_and_rejects_unauthorized_reset() {
+fn mandatory_encryption_lock_covers_defaults_and_rejects_unauthorized_reset() {
     let (p, _) = protected_file();
     let mut s = Settings::load_from(&p);
     s.default_pim = 8;
-    s.save_to(&p).unwrap();
-    let mut s = Settings::load_from(&p);
-    s.protect_encryption = true;
     assert!(s.save_to(&p).is_err());
     let u = unlock(&s, b"owner settings password").unwrap();
     s.save_to_with(&p, Some(&u)).unwrap();
     let s = Settings::load_from(&p);
-    for field in 0..7 {
+    for field in 0..8 {
         let mut t = s.clone();
         match field {
             0 => t.strength = crate::compress::Strength::Fast,
@@ -343,6 +340,7 @@ fn optional_encryption_lock_covers_defaults_and_rejects_unauthorized_reset() {
             3 => t.shred_default = true,
             4 => t.naming = crate::settings::Naming::Replace,
             5 => t.protect_encryption = false,
+            6 => t.shred_passes = crate::wipe::Passes::Three,
             _ => t.reset_protected(),
         }
         assert!(t.save_to(&p).is_err(), "field {field}");
@@ -387,4 +385,54 @@ fn replay_and_replacement_of_both_files_require_the_previous_owner() {
     for f in [p, q] {
         std::fs::remove_dir_all(f.parent().unwrap()).unwrap();
     }
+}
+
+#[test]
+fn no_password_cannot_change_any_encryption_default_even_through_merge() {
+    let p = file();
+    let base = Settings::default();
+    base.save_to(&p).unwrap();
+    for i in 0..6 {
+        let mut s = base.clone();
+        match i {
+            0 => s.strength = crate::compress::Strength::Fast,
+            1 => s.default_pim = 1,
+            2 => s.keyfile_kib += 1,
+            3 => s.shred_default = true,
+            4 => s.naming = crate::settings::Naming::Replace,
+            _ => s.shred_passes = crate::wipe::Passes::Three,
+        }
+        assert!(s.save_to(&p).is_err());
+        assert!(s.save_merged(&base, &p, None).is_err());
+        s.write_file(&p).unwrap();
+        let back = Settings::load_from(&p);
+        assert!(back.tampered && back.same_encryption_as(&base));
+    }
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn legacy_unlocked_policy_is_read_only_and_migrates_on_save() {
+    let (p, _) = protected_file();
+    let mut old = Settings::load_from(&p);
+    old.protect_encryption = false;
+    old.default_pim = 24;
+    let mac = mac_of(&read_key(&p).unwrap(), &old);
+    old.auth.as_mut().unwrap().mac = mac;
+    old.write_file(&p).unwrap();
+    enroll(&old, &p).unwrap();
+    let loaded = Settings::load_from(&p);
+    assert!(!loaded.tampered && loaded.default_pim == 24);
+    let mut changed = loaded.clone();
+    changed.default_pim = 26;
+    assert!(changed.save_to(&p).is_err());
+    let mut ui = loaded.clone();
+    ui.show_hidden = true;
+    let saved = ui.save_merged(&loaded, &p, None).unwrap();
+    assert!(saved.protect_encryption && saved.default_pim == 24);
+    let u = unlock(&saved, b"owner settings password").unwrap();
+    let changed = changed.save_merged(&loaded, &p, Some(&u)).unwrap();
+    assert!(changed.protect_encryption && changed.default_pim == 26);
+    assert_eq!(Settings::load_from(&p), changed);
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
 }

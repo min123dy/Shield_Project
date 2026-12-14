@@ -111,12 +111,11 @@ fn ui_prefs_survive_a_restart() {
     s.ui.choose_dest = true;
     s.ui.full_rekey = true;
     s.ui.win_enc = Some(crate::ui_prefs::WinPos { x: 120, y: 80 });
-    s.strength = crate::compress::Strength::Max;
     let saved = s.save_merged(&base, &p, None).unwrap();
     assert_eq!(saved, s);
     let back = Settings::load_from(&p);
     assert_eq!(back.ui, s.ui);
-    assert_eq!(back.strength, crate::compress::Strength::Max);
+    assert_eq!(back.strength, Settings::default().strength);
     assert!(back.load_issues.is_empty(), "{:?}", back.load_issues);
 }
 

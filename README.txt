@@ -1,16 +1,22 @@
-SHIELD 3.4.1 - 프로젝트 파일 / project files
+SHIELD 3.4.2 - 프로젝트 파일 / project files
+
+설정과 설치 / Settings and installation
+  암호화 기본값 변경 전 설정 > 보안에서 설정 비밀번호를 만들거나 잠금을 푸세요.
+  Set or unlock the settings password in Settings > Security to edit encryption defaults.
+  Windows MSI에서 현재 사용자만 또는 모든 사용자를 선택하세요. 기존 3.4.1 MSI는 모든 사용자용입니다.
+  Choose Just me or Everyone in the Windows MSI. For upgrades from 3.4.1 select Everyone.
 
 업데이트 확인 / Check for updates
   shield update --check
   https://github.com/min123dy/Shield_Project/releases/latest
   변경 및 업그레이드 안내 / Changes and migration
-  docs\06_3.4.1_수정_기록.txt     docs\en\06_changes_3.4.1.txt
+  docs\06_3.4.2_수정_기록.txt     docs\en\06_changes_3.4.2.txt
 
 빌드 / Build
   Windows (PowerShell): .\build.ps1 [-RepoUrl https://github.com/min123dy/Shield_Project] [-Sign | -NoSign] [-Variants msi,portable,console,sdk]
   Linux (bash):         bash build.sh  [--repo https://github.com/min123dy/Shield_Project] [--sign | --no-sign] [--variants deb,appimage,console,zip,sdk]
   입력이 없으면 터미널에서 묻습니다 / missing inputs are asked in the terminal.
-  결과 / output: dist\ (MSI, portable, console, deb, AppImage, Shield_Project_v3.4.1.zip, release manifests v1/v2, SHA256SUMS.txt,
+  결과 / output: dist\ (MSI, portable, console, deb, AppImage, Shield_Project_v3.4.2.zip, release manifests v1/v2, SHA256SUMS.txt,
                   서명 시 .sig·공개키·VERIFY.txt / when signed: .sig files, public key, VERIFY.txt)
 
 선택 기능 / Optional encryption
@@ -24,7 +30,7 @@ SHIELD 3.4.1 - 프로젝트 파일 / project files
   shield encrypt --split 100MiB photos -o backup.shd
   shield decrypt --check backup.shd.000001
 
-SDK 3.4.1
+SDK 3.4.2
   Windows x64    shield_sdk.dll, shield_sdk.lib
   Linux x86_64   libshield_sdk.so (glibc 2.39+)
   C / Python     crates/shield-sdk/README.md, include/shield.h, example.c, shield.py

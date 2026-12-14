@@ -20,4 +20,13 @@
   <String Id="VerbDecrypt" Value="Shield로 복호화" />
   <String Id="VerbOpen" Value="SHIELD에서 열기" />
   <String Id="VerbWipe" Value="SHIELD로 완전삭제" />
+  <String Id="ScopeTitle" Value="Shield 설치 범위" />
+  <String Id="ScopeHeading" Value="이 컴퓨터에서 누가 Shield를 사용할까요?" />
+  <String Id="ScopeInstructions" Value="업데이트할 때는 기존 설치와 같은 범위를 선택하세요. 3.4.1까지의 MSI는 모든 사용자용입니다. 범위를 바꾸려면 기존 설치를 먼저 제거하세요." />
+  <String Id="ScopeUser" Value="현재 사용자만" />
+  <String Id="ScopeUserInfo" Value="내 계정의 Programs 폴더에 설치합니다. 관리자 권한이 필요하지 않습니다." />
+  <String Id="ScopeAll" Value="모든 사용자" />
+  <String Id="ScopeAllInfo" Value="Program Files에 설치합니다. 관리자 승인이 필요합니다." />
+  <String Id="ScopeCancel" Value="취소" />
+  <String Id="ScopeError" Value="전체 사용자용 프로그램 폴더를 확인할 수 없어 설치를 중단했습니다." />
 </WixLocalization>

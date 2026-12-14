@@ -1,3 +1,16 @@
+SHIELD 3.4.2 security review · 2026-12-14
+==========================================
+- The legacy encryption lock flag selects the MAC format only. Authorization checks all six defaults.
+  Old settings saved without a password reset to defaults. Valid protected profiles upgrade on save.
+  Keep your PIM and key files. This control does not restrict per-operation PIM or explicit CLI flags.
+- The per-user MSI uses the user's PATH and shell menus. The updater never elevates a user-writable
+  installation. Only machine installs use the elevated helper, which creates the protected staging
+  folder on demand and refuses existing directories owned by untrusted accounts.
+- RustSec 2aa72f0 reports the same four advisories and five unmaintained notices. Project policy
+  checks passed. See .cargo/audit.toml for applicability. Full local-state rollback by the same OS
+  account remains outside this protection. This review is internal and cannot guarantee security.
+
+
 SHIELD 3.4.1 security review · 2026-12-14
 ==========================================
 Internal review only. See ../13_3.4.1_보안_점검.md for findings, evidence and prioritization in Korean.

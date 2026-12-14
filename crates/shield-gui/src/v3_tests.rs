@@ -36,6 +36,15 @@ fn update_check_sits_left_of_the_manager_at_multiple_widths() {
         assert!(update.left() > 0.0 && update.right() < manager.left() && manager.right() <= width);
         assert!((manager.top() - update.top()).abs() < 1.0);
         assert!(update.top() < 32.0);
+        let tabs: Vec<(String, egui::Rect)> = ctx.data(|d| d.get_temp(egui::Id::new("tab_bounds"))).unwrap();
+        assert_eq!(tabs.len(), 8);
+        for pair in tabs.windows(2) {
+            let (first, next) = (pair[0].1, pair[1].1);
+            assert!(first.bottom() <= next.top() || first.right() < next.left(), "{width} {pair:?}");
+        }
+        for (_, rect) in tabs {
+            assert!(rect.left() >= 0.0 && !rect.intersects(update) && !rect.intersects(manager), "{width} {rect:?}");
+        }
     }
 }
 
@@ -216,4 +225,23 @@ fn split_and_recursive_modes_protect_originals_and_accept_multiple_drops() {
     assert!(!a.generator.needs_save());
     assert!(!a.has_secrets());
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+#[test]
+fn encryption_preferences_are_locked_before_password_setup_and_after_relock() {
+    let mut app = EncApp::new(Settings::default(), Start::Settings);
+    app.sh.set_cat = Category::Encryption;
+    assert!(app.sh.encryption_locked());
+    draw(&mut app, 2);
+    let u = crate::settings_auth::set_password(&mut app.sh.set, b"settings owner", None).unwrap();
+    app.sh.unlocked = Some(u);
+    assert!(!app.sh.encryption_locked());
+    app.sh.set.default_pim = 25;
+    app.sh.set.shred_passes = crate::wipe::Passes::Three;
+    app.sh.unlocked = None;
+    app.sh.set.protect_encryption = false;
+    assert!(app.sh.encryption_locked());
+    app.sh.reset_preferences(None);
+    assert_eq!(app.sh.set.default_pim, 25);
+    assert_eq!(app.sh.set.shred_passes, crate::wipe::Passes::Three);
 }

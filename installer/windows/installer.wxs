@@ -15,7 +15,7 @@
        Version: the MSI version from build.ps1 (X.Y.Z; a pre-release X.0.0-beta.N is built as
        (X-1).99.N so that the release replaces it; Windows Installer compares only 3 fields). -->
   <Package Name="Shield" Manufacturer="Shield" Version="$(var.Version)" Language="!(loc.Lcid)" Codepage="!(loc.Codepage)"
-           UpgradeCode="6B1E5C0A-3D7F-4C52-9A1B-0F8E2D4C7A91" Scope="perMachine">
+           UpgradeCode="6B1E5C0A-3D7F-4C52-9A1B-0F8E2D4C7A91" Scope="perUserOrMachine" InstallerVersion="500">
     <!-- Older versions are replaced; a same-version reinstall repairs. Downgrades are refused.
          IgnoreLanguage: the MSI is built per culture (ko-KR 1042 / en-US 1033). Without it the
          Upgrade table lists only the package's own language, so an English 3.0.0 did not see a
@@ -28,7 +28,29 @@
     <Icon Id="ShieldIcon" SourceFile="$(var.Bin)\shield-gui.exe" />
     <Property Id="ARPPRODUCTICON" Value="ShieldIcon" />
 
-    <!-- Installer UI: notice (cautions + usage, must be accepted) -> progress -> finish (+ launch). -->
+    <!-- Windows Installer 5.0 redirects ProgramFiles64Folder, Start and HKCR to the
+         selected context. Ask before product detection and directory costing. -->
+    <!-- The client may already have cached per-user known folders when the scope
+         changes. Resolve both machine targets independently in both sequences.
+         Only read HKLM. Do not use a user-controlled path for the elevated install. -->
+    <Property Id="SHIELDMACHINEPROGRAMS">
+      <RegistrySearch Id="ReadMachinePrograms" Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion"
+                      Name="ProgramFilesDir" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="SHIELDMACHINEMENU">
+      <RegistrySearch Id="ReadMachineMenu" Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders"
+                      Name="Common Programs" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR NOT ALLUSERS OR (SHIELDMACHINEPROGRAMS AND SHIELDMACHINEMENU)" Message="!(loc.ScopeError)" />
+    <SetProperty Id="INSTALLFOLDER" Value="[SHIELDMACHINEPROGRAMS]\Shield" After="AppSearch"
+                 Sequence="both" Condition="ALLUSERS = 1 AND SHIELDMACHINEPROGRAMS" />
+    <SetProperty Id="ApplicationProgramsFolder" Value="[SHIELDMACHINEMENU]\Shield" After="AppSearch"
+                 Sequence="both" Condition="ALLUSERS = 1 AND SHIELDMACHINEMENU" />
+    <InstallUISequence>
+      <Show Dialog="ShieldScopeDlg" Before="FindRelatedProducts" Condition="NOT Installed AND NOT PATCH AND UILevel = 5 AND NOT (ALLUSERS = 1)" />
+    </InstallUISequence>
+
+    <!-- Installer UI: scope followed by notice (cautions + usage, must be accepted) -> progress -> finish (+ launch). -->
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.NoticeRtf)" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="!(loc.ExitText)" />
@@ -37,6 +59,26 @@
     <Property Id="WixShellExecTarget" Value="[#ShieldGuiExe]" />
     <CustomAction Id="LaunchShield" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixShellExec" Impersonate="yes" />
     <UI>
+      <Dialog Id="ShieldScopeDlg" Width="370" Height="229" Title="!(loc.ScopeTitle)">
+        <Control Id="Heading" Type="Text" X="18" Y="14" Width="334" Height="18" Text="{\WixUI_Font_Title}!(loc.ScopeHeading)" />
+        <Control Id="Instructions" Type="Text" X="18" Y="38" Width="334" Height="30" Text="!(loc.ScopeInstructions)" />
+        <Control Id="CurrentUser" Type="PushButton" X="18" Y="76" Width="112" Height="30" Text="!(loc.ScopeUser)" Default="yes">
+          <Publish Property="ALLUSERS" Value="{}" Order="1" />
+          <Publish Property="MSIINSTALLPERUSER" Value="1" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="3" />
+        </Control>
+        <Control Id="UserInfo" Type="Text" X="144" Y="75" Width="208" Height="42" Text="!(loc.ScopeUserInfo)" />
+        <Control Id="AllUsers" Type="PushButton" X="18" Y="125" Width="112" Height="30" Text="!(loc.ScopeAll)">
+          <Publish Property="ALLUSERS" Value="1" Order="1" />
+          <Publish Property="MSIINSTALLPERUSER" Value="{}" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="3" />
+        </Control>
+        <Control Id="AllInfo" Type="Text" X="144" Y="124" Width="208" Height="42" Text="!(loc.ScopeAllInfo)" />
+        <Control Id="Line" Type="Line" X="0" Y="181" Width="370" Height="0" />
+        <Control Id="Cancel" Type="PushButton" X="282" Y="194" Width="70" Height="20" Cancel="yes" Text="!(loc.ScopeCancel)">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchShield"
                Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
     </UI>
@@ -47,20 +89,17 @@
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="ApplicationProgramsFolder" Name="Shield" />
     </StandardDirectory>
-    <StandardDirectory Id="CommonAppDataFolder">
-      <Directory Id="SHIELDDATAFOLDER" Name="Shield" />
-    </StandardDirectory>
 
     <Feature Id="Main" Title="Shield" Level="1">
       <ComponentRef Id="GuiExe" />
       <ComponentRef Id="ConsoleExe" />
       <ComponentRef Id="ConsolePath" />
+      <ComponentRef Id="UserConsolePath" />
       <ComponentRef Id="UserGuide" />
       <ComponentRef Id="ShellEncrypt" />
       <ComponentRef Id="ShellDecrypt" />
       <ComponentRef Id="ShellOpenAny" />
       <ComponentRef Id="ShellWipe" />
-      <ComponentRef Id="UpdateDataFolder" />
       <?if $(var.Signed) = "yes" ?>
       <ComponentRef Id="GuiSignature" />
       <ComponentRef Id="ConsoleSignature" />
@@ -88,19 +127,14 @@
     <!-- The install folder is appended to the system PATH and removed again on uninstall.
          Windows Installer does not append a value that is already in PATH (repair, reinstall),
          and the major upgrade removes the old entry before the new one is written. -->
-    <Component Id="ConsolePath" Directory="INSTALLFOLDER" Bitness="always64" Guid="9C3A41E2-7B5D-4E08-8F16-2D7C5B0A9E31">
+    <Component Id="ConsolePath" Condition="ALLUSERS = 1" Directory="INSTALLFOLDER" Bitness="always64" Guid="9C3A41E2-7B5D-4E08-8F16-2D7C5B0A9E31">
       <Environment Id="ShieldPath" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no" Part="last" Action="set" System="yes" />
       <CreateFolder />
     </Component>
 
-    <!-- 3.1.0 review 2 #3: %ProgramData%\Shield (the update helper's folder) is created here,
-         owner Administrators, SYSTEM + Administrators only, not inherited - the same DACL the
-         helper uses (shield-platform windows/install.rs ADMIN_DACL). A normal account then can't
-         create it first; one it made before the installation is refused by the helper. -->
-    <Component Id="UpdateDataFolder" Directory="SHIELDDATAFOLDER" Bitness="always64" Guid="975C4053-E64B-4359-B32A-261CA43C1CAE">
-      <CreateFolder>
-        <PermissionEx Sddl="O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
-      </CreateFolder>
+    <Component Id="UserConsolePath" Condition="NOT ALLUSERS" Directory="INSTALLFOLDER" Bitness="always64" Guid="7D6ADF33-9595-43F8-BF56-2A62F08855AD">
+      <Environment Id="ShieldUserPath" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no" Part="last" Action="set" System="no" />
+      <CreateFolder />
     </Component>
 
     <?if $(var.Signed) = "yes" ?>
@@ -162,7 +196,7 @@
          product. The registry key path changed, so this is a new component with its own GUID.
          The .shd decrypt verb and the .shd type itself are unchanged. -->
     <Component Id="ShellOpenAny" Directory="INSTALLFOLDER" Bitness="always64" Guid="4FFE6B85-5A92-46BC-AB60-BA9877B1BB95">
-      <RegistryKey Root="HKLM" Key="Software\Classes\*\shell\Shield.Open">
+      <RegistryKey Root="HKCR" Key="*\shell\Shield.Open">
         <RegistryValue Type="string" Value="!(loc.VerbOpen)" KeyPath="yes" />
         <RegistryValue Type="string" Name="Icon" Value="[INSTALLFOLDER]shield-gui.exe" />
         <RegistryValue Type="string" Name="MultiSelectModel" Value="Single" />

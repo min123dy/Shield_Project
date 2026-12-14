@@ -1,0 +1,15 @@
+SHIELD 3.4.2 changes
+
+- Set and unlock the settings password to edit the six encryption defaults. This includes compression,
+  default PIM, new key file size, source removal, overwrite passes and output naming. The optional
+  switch is gone. Resetting preferences while locked cannot change these values. Per-operation PIM
+  remains available for recovery. Source removal still needs a separate confirmation every time.
+- Valid password-protected profiles keep their existing defaults. Old encryption defaults saved without
+  a settings password return to safe defaults. Record your old PIM and back up key files before upgrading.
+  Container formats v2/v3 and SDK ABI 1 are unchanged.
+- Linux now requests 1104×744 logical points for the main window and File Manager. Windows retains 1040×700.
+  The X11 calculation reserves panel space. Wayland compositors can constrain the requested size.
+- Restores left-to-right tab order and keeps Check for updates immediately to the left of File Manager.
+- The Windows MSI offers Just me and Everyone. Start menu, PATH and Explorer menus follow the selection.
+  For a previous MSI through 3.4.1 select Everyone. Uninstall before switching scope. A per-user copy
+  checks for updates and links to the signed release for manual installation.

@@ -20,4 +20,13 @@
   <String Id="VerbDecrypt" Value="Decrypt with Shield" />
   <String Id="VerbOpen" Value="Open in SHIELD" />
   <String Id="VerbWipe" Value="Secure delete with SHIELD" />
+  <String Id="ScopeTitle" Value="Shield setup" />
+  <String Id="ScopeHeading" Value="Who will use Shield on this PC?" />
+  <String Id="ScopeInstructions" Value="For updates, keep the original scope. MSI versions through 3.4.1 installed for everyone. Uninstall the old copy before changing scope." />
+  <String Id="ScopeUser" Value="Just me" />
+  <String Id="ScopeUserInfo" Value="Install in your own Programs folder. No administrator approval is needed." />
+  <String Id="ScopeAll" Value="Everyone" />
+  <String Id="ScopeAllInfo" Value="Install in Program Files for all accounts. Requires administrator approval." />
+  <String Id="ScopeCancel" Value="Cancel" />
+  <String Id="ScopeError" Value="Setup could not resolve the all-users program folders." />
 </WixLocalization>

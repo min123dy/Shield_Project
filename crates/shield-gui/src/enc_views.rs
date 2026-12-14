@@ -153,7 +153,10 @@ pub fn frame(a: &mut EncApp, ctx: &egui::Context) {
             if cfg!(test) {
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("top_actions"), (update, manager.rect)));
             }
-            ui.horizontal_wrapped(|ui| {
+            // The right-aligned actions must not reverse the reading order of the tabs.
+            let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+            let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
+            ui.allocate_ui_with_layout(row, layout, |ui| {
                 if ui.available_width() > 710.0 {
                     ui.label(RichText::new("Shield").strong().size(17.0));
                     ui.separator();

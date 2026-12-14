@@ -1,4 +1,4 @@
-# Shield 3.4.1
+# Shield 3.4.2
 
 [한국어](#한국어) · [English](#english) · [GitHub Releases](https://github.com/min123dy/Shield_Project/releases/latest)
 
@@ -15,12 +15,14 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 > 수 있습니다. 전용 서명 부키와 오프라인 백업 키는 보안 운영을 위한 권장 사항입니다. 서명된 태그 릴리스에는
 > 내장 공개키와 일치하는 서명 가능한 비밀키가 여전히 필요합니다. 자세한 내용은 `docs/07_서명키_교체.txt`를 참고하세요.
 
-### 3.4.1에서 달라진 점
+### 3.4.2에서 달라진 점
 
-- 오른쪽 위 **파일 관리자** 버튼 왼쪽의 **업데이트 확인**으로 최신 버전을 조회하세요. 자동 확인 설정은 바뀌지 않습니다.
-- **설정 → 보안 → 암호화 기본값을 바꿀 때 설정 비밀번호 요구**에서 압축, 기본 PIM, 키 파일 크기, 원본 삭제 기본값과 이름 규칙을 잠급니다. 기본은 꺼짐입니다.
-- 설정 비밀번호가 있는 프로필은 처음 정상 확인한 뒤 사용자별 별도 기록과 비교합니다. 설정과 키가 바뀌면 원래 설정 비밀번호가 필요합니다. 포터블 설정도 계정과 경로에 연결됩니다.
-- Linux 복원 권한, 분할 파일 처리, 작업별 경고와 업데이트 대상을 수정했습니다. [점검 보고서](docs/13_3.4.1_보안_점검.md)와 [설정 복구 안내](docs/03_사용_방법.txt)를 확인하세요.
+- **설정 → 보안**에서 설정 비밀번호를 만들거나 잠금을 푼 뒤 **설정 → 암호화**를 여세요. 압축 강도, 기본 PIM, 새 키 파일 크기, 원본 삭제 기본값, 덮어쓰기 횟수와 결과 파일 이름은 인증해야 바꿀 수 있습니다.
+- **업그레이드 전 확인**. 설정 비밀번호 없이 저장한 암호화 기본값은 초기화됩니다. 기존 컨테이너에 사용한 PIM과 키 파일을 보관하세요. [설정과 복구 안내](docs/03_사용_방법.txt)
+- Ubuntu 등 Linux에서는 암호화 창과 파일 관리자의 시작 크기를 1104×744로 늘렸습니다. Windows는 1040×700을 유지합니다.
+- 상단 탭을 원래 순서로 복원했습니다. **업데이트 확인**은 **파일 관리자** 버튼 왼쪽에 있습니다.
+- Windows MSI에서 **현재 사용자만** 또는 **모든 사용자**를 선택하세요. 3.4.1까지의 MSI를 업그레이드하려면 **모든 사용자**를 선택합니다. 개인 설치는 업데이트 확인 후 공식 릴리스에서 수동으로 설치합니다.
+- [3.4.2 변경 기록](docs/06_3.4.2_수정_기록.txt) · [이전 버전 상세 점검](docs/13_3.4.1_보안_점검.md) · [보안 점검 기록](docs/09_보안_분석_보고서.txt)
 
 ### 3.4.0에서 추가한 기능
 
@@ -44,12 +46,12 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 
 | 용도 | 다운로드 |
 | --- | --- |
-| Windows x64 앱 | [MSI](https://github.com/min123dy/Shield_Project/releases/download/v3.4.1/Shield_v3.4.1_x64.msi) |
-| Linux x86_64 앱 | [DEB](https://github.com/min123dy/Shield_Project/releases/download/v3.4.1/shield_v3.4.1_amd64.deb) · [AppImage](https://github.com/min123dy/Shield_Project/releases/download/v3.4.1/Shield_v3.4.1_x86_64.AppImage) |
-| Windows SDK | [DLL과 import library](https://github.com/min123dy/Shield_Project/releases/download/v3.4.1/Shield_SDK_v3.4.1_windows_x64.zip) |
-| Linux SDK | [공유 라이브러리](https://github.com/min123dy/Shield_Project/releases/download/v3.4.1/Shield_SDK_v3.4.1_linux_x86_64.tar.gz) · glibc 2.39 이상 |
+| Windows x64 앱 | [MSI](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/Shield_v3.4.2_x64.msi) |
+| Linux x86_64 앱 | [DEB](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/shield_v3.4.2_amd64.deb) · [AppImage](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/Shield_v3.4.2_x86_64.AppImage) |
+| Windows SDK | [DLL과 import library](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/Shield_SDK_v3.4.2_windows_x64.zip) |
+| Linux SDK | [공유 라이브러리](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/Shield_SDK_v3.4.2_linux_x86_64.tar.gz) · glibc 2.39 이상 |
 
-설치하거나 압축을 풀기 전에 [릴리스](https://github.com/min123dy/Shield_Project/releases/tag/v3.4.1)에서 같은 이름의 `.sig` 파일을 받아 신뢰한 공개키로 검증하세요.
+설치하거나 압축을 풀기 전에 [릴리스](https://github.com/min123dy/Shield_Project/releases/tag/v3.4.2)에서 같은 이름의 `.sig` 파일을 받아 신뢰한 공개키로 검증하세요.
 
 ### 3.3.0에서 업데이트하기
 
@@ -63,9 +65,9 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 | 3.0.0에서 3.1.0 서명 거부 | 기존 프로그램에 새 서명 부키가 없습니다. 신뢰할 수 있는 경로로 공개키 지문을 대조하고 서명된 설치 파일을 직접 검증한 뒤 한 번 수동 설치하세요. |
 | 다운로드 버튼이 없음 | 현재 설치 형태와 아키텍처에 맞는 패키지, 서명, v2 매니페스트가 모두 있는지 확인하세요. |
 
-이 저장소의 소스 버전과 최신 공개 릴리스 버전은 다를 수 있습니다. 아래 파일명은 3.4.1 빌드 예시입니다.
+이 저장소의 소스 버전과 최신 공개 릴리스 버전은 다를 수 있습니다. 아래 파일명은 3.4.2 빌드 예시입니다.
 실제 배포 파일은 [릴리스 목록](https://github.com/min123dy/Shield_Project/releases)에서 확인하세요.
-자세한 내용은 [수정 기록](docs/06_3.4.1_수정_기록.txt)과 [보안 점검](docs/09_보안_분석_보고서.txt)에 있습니다.
+자세한 내용은 [수정 기록](docs/06_3.4.2_수정_기록.txt)과 [보안 점검](docs/09_보안_분석_보고서.txt)에 있습니다.
 
 ### 3.1.0 최종에서 바뀐 것
 
@@ -106,9 +108,9 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 
 ### 설치
 
-- Windows: `Shield_v3.4.1_x64.msi` (창 프로그램 + PATH에 `shield`), 또는 `Shield_v3.4.1_x64_portable.exe`,
-  `shield-console_v3.4.1_windows_x64.exe`
-- Linux: `sudo apt install ./shield_v3.4.1_amd64.deb`, 또는 `Shield_v3.4.1_x86_64.AppImage`, `shield-console_v3.4.1_linux_x64`
+- Windows: `Shield_v3.4.2_x64.msi` (창 프로그램 + PATH에 `shield`), 또는 `Shield_v3.4.2_x64_portable.exe`,
+  `shield-console_v3.4.2_windows_x64.exe`
+- Linux: `sudo apt install ./shield_v3.4.2_amd64.deb`, 또는 `Shield_v3.4.2_x86_64.AppImage`, `shield-console_v3.4.2_linux_x64`
 - 받은 파일은 `.sig`로 검증하세요: `gpg --verify <파일>.sig <파일>` 또는 `shield verify <파일> <파일>.sig --key <공개키.asc>`
 
 ### 빠른 사용
@@ -184,12 +186,14 @@ files. There is a windowed program (`shield-gui`) and a command-line program (`s
 > operational hardening, not mandatory gates. A signed tag release still needs a signing-capable secret key matching
 > the embedded public key. See `docs/en/07_key_rotation.txt`.
 
-### What's new in 3.4.1
+### What's new in 3.4.2
 
-- Check for updates from the toolbar next to File Manager. Automatic checks remain optional.
-- In Settings → Security, require the settings password to edit compression, PIM, key file size, source deletion and naming defaults. This switch is off by default.
-- Protected profiles use a separate account and path bound record after enrollment. See [profile recovery](docs/en/03_usage.txt) before moving portable profiles.
-- Includes fixes for Linux restore permissions, numbered parts, batch diagnostics and update target selection. Read the [review notes](docs/en/09_security_report.txt).
+- Set or unlock the settings password in **Settings → Security** to edit all six encryption defaults, including overwrite passes. This is required even on a fresh installation.
+- Keep your PIM and key files before upgrading. Encryption defaults previously saved without a settings password return to defaults. See [profile recovery](docs/en/03_usage.txt).
+- Linux now requests 1104×744 logical points for the main window and File Manager. Windows retains 1040×700.
+- Tabs follow their original left-to-right order. **Check for updates** stays next to **File Manager**.
+- Choose **Just me** or **Everyone** in the Windows MSI. Select **Everyone** when upgrading an MSI through 3.4.1. Per-user installations check for updates and link to the signed release for manual installation.
+- [Changes](docs/en/06_changes_3.4.2.txt) · [Security review](docs/en/09_security_report.txt)
 
 ### Features introduced in 3.4.0
 
@@ -210,7 +214,7 @@ Opening a file detects its authenticated format automatically.
   Key slots and password guessing costs are unchanged. The composition has not been independently audited.
 - Selected extraction verifies the entire body first. See `format` and `cipher` in `shield list file.shd --json`.
 - Read the [audit scope and decision guide](docs/en/11_security_review.md).
-- Embed Shield through the [C ABI or Python wrapper](crates/shield-sdk/README.md). The [release](https://github.com/min123dy/Shield_Project/releases/tag/v3.4.1) includes a Windows x64 DLL and a Linux x86_64 shared library for glibc 2.39 or later. Verify the matching detached signature before extraction.
+- Embed Shield through the [C ABI or Python wrapper](crates/shield-sdk/README.md). The [release](https://github.com/min123dy/Shield_Project/releases/tag/v3.4.2) includes a Windows x64 DLL and a Linux x86_64 shared library for glibc 2.39 or later. Verify the matching detached signature before extraction.
 
 ### Updating from 3.3.0
 
@@ -224,8 +228,8 @@ Standalone consoles and portable Windows builds offer the release page.
 | 3.0.0 rejects the 3.1.0 signature | The old binary lacks the signing subkey. Check the public key fingerprint independently, verify a signed package and install it manually once. |
 | No download button | The release needs a matching installer, a v2 manifest and both signatures for the architecture and installation type. |
 
-The filenames below illustrate a 3.4.1 build. See [published releases](https://github.com/min123dy/Shield_Project/releases)
-for available downloads, [changes](docs/en/06_changes_3.4.1.txt) for migration and the
+The filenames below illustrate a 3.4.2 build. See [published releases](https://github.com/min123dy/Shield_Project/releases)
+for available downloads, [changes](docs/en/06_changes_3.4.2.txt) for migration and the
 [security report](docs/en/09_security_report.txt) for scope and limitations.
 
 ### Changed in 3.1.0 final
@@ -274,9 +278,9 @@ Keys are wiped after each task and the password is asked for every task. 3.0 ope
 
 ### Install
 
-- Windows: `Shield_v3.4.1_x64.msi` (windows + `shield` on PATH), or `Shield_v3.4.1_x64_portable.exe`,
-  `shield-console_v3.4.1_windows_x64.exe`
-- Linux: `sudo apt install ./shield_v3.4.1_amd64.deb`, or `Shield_v3.4.1_x86_64.AppImage`, `shield-console_v3.4.1_linux_x64`
+- Windows: `Shield_v3.4.2_x64.msi` (windows + `shield` on PATH), or `Shield_v3.4.2_x64_portable.exe`,
+  `shield-console_v3.4.2_windows_x64.exe`
+- Linux: `sudo apt install ./shield_v3.4.2_amd64.deb`, or `Shield_v3.4.2_x86_64.AppImage`, `shield-console_v3.4.2_linux_x64`
 - Verify downloads with the `.sig`: `gpg --verify <file>.sig <file>` or `shield verify <file> <file>.sig --key <key.asc>`
 
 ### Quick use

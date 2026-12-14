@@ -48,9 +48,17 @@ pub fn warn(ui: &mut egui::Ui, s: impl Into<String>) {
 /// Tab strip; returns true when the selection changed.
 pub fn tabs<T: PartialEq + Copy>(ui: &mut egui::Ui, cur: &mut T, items: &[(T, &str)]) -> bool {
     let before = *cur;
+    #[cfg(test)]
+    let mut bounds = Vec::new();
     for (m, s) in items {
-        ui.selectable_value(cur, *m, RichText::new(*s).size(15.0));
+        let response = ui.selectable_value(cur, *m, RichText::new(*s).size(15.0));
+        #[cfg(test)]
+        bounds.push((*s, response.rect));
+        #[cfg(not(test))]
+        let _ = response;
     }
+    #[cfg(test)]
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("tab_bounds"), bounds.iter().map(|(s, r)| (s.to_string(), *r)).collect::<Vec<_>>()));
     *cur != before
 }
 

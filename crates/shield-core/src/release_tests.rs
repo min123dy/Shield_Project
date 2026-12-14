@@ -23,18 +23,27 @@ fn installer_replaces_every_earlier_version_in_any_language() {
     for need in ["IgnoreLanguage=\"yes\"", "AllowSameVersionUpgrades=\"yes\"", "DowngradeErrorMessage=", "Schedule=\"afterInstallValidate\""] {
         assert!(mu.contains(need), "MajorUpgrade needs {need}");
     }
-    assert!(w.contains("Scope=\"perMachine\""), "2.1.0 was per machine; another scope is not upgraded");
+    assert!(w.contains(r#"Scope="perUserOrMachine" InstallerVersion="500""#));
+    assert!(w.contains(r#"Dialog="ShieldScopeDlg" Before="FindRelatedProducts""#));
+    for (button, scope, user) in [("CurrentUser", "{}", "1"), ("AllUsers", "1", "{}")] {
+        let control = w.split(&format!(r#"<Control Id="{button}""#)).nth(1).unwrap().split("</Control>").next().unwrap();
+        assert!(control.contains(&format!(r#"Property="ALLUSERS" Value="{scope}""#)));
+        assert!(control.contains(&format!(r#"Property="MSIINSTALLPERUSER" Value="{user}""#)));
+    }
 }
 
 #[test]
-fn the_msi_creates_the_update_folder_with_the_helper_dacl() {
+fn only_the_elevated_machine_helper_prepares_the_private_update_folder() {
     // 3.1.0 review 2 #3: same SYSTEM + Administrators protected DACL as the helper's ADMIN_DACL
     let w = read("installer/windows/installer.wxs");
     let helper = read("crates/shield-platform/src/windows/install.rs");
     assert!(helper.contains(r#"ADMIN_DACL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";"#));
-    assert!(w.contains(r#"<PermissionEx Sddl="O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />"#));
-    assert!(w.contains(r#"<StandardDirectory Id="CommonAppDataFolder">"#) && w.contains(r#"<Directory Id="SHIELDDATAFOLDER" Name="Shield" />"#));
-    assert!(w.contains(r#"<ComponentRef Id="UpdateDataFolder" />"#));
+    assert!(!w.contains("CommonAppDataFolder") && !w.contains("UpdateDataFolder"));
+    assert!(helper.contains("secure_parent(root.parent()") && helper.contains("secure_parent(&root)?"));
+    assert!(helper.contains(r#".raw_arg("ALLUSERS=1")"#));
+    assert!(!w.contains(r#"<RegistryKey Root="HKLM""#));
+    assert!(w.contains(r#"Value="[SHIELDMACHINEPROGRAMS]\Shield""#));
+    assert!(w.contains(r#"Value="[SHIELDMACHINEMENU]\Shield""#));
 }
 
 #[test]
@@ -49,8 +58,7 @@ fn installer_components_are_stable_and_single() {
         ("ShellDecrypt", "D36A412F-9CF9-5678-9480-CADEDC89AB90"),
         // 3.1.0 #14: replaces ShellOpen {FAD7429D-...} (new key path, so a new component; docs 06)
         ("ShellOpenAny", "4FFE6B85-5A92-46BC-AB60-BA9877B1BB95"),
-        // 3.1.0 review 2 #3: %ProgramData%\Shield, created by the MSI
-        ("UpdateDataFolder", "975C4053-E64B-4359-B32A-261CA43C1CAE"),
+        ("UserConsolePath", "7D6ADF33-9595-43F8-BF56-2A62F08855AD"),
         // 3.1.0 final: secure delete verb
         ("ShellWipe", "C81AF9CF-4EC3-4E3E-B743-306BC6D54FDA"),
     ] {
@@ -62,11 +70,13 @@ fn installer_components_are_stable_and_single() {
     u.sort_unstable();
     u.dedup();
     assert_eq!(u.len(), guids.len(), "a GUID is used twice");
-    // exactly one PATH entry, appended, removed on uninstall
-    assert_eq!(w.matches("<Environment ").count(), 1);
-    let env = w.lines().find(|l| l.contains("<Environment ")).unwrap();
-    for need in ["Name=\"PATH\"", "Part=\"last\"", "Permanent=\"no\"", "System=\"yes\""] {
-        assert!(env.contains(need), "PATH entry needs {need}");
+    // Exactly one PATH entry in each mutually exclusive scope.
+    assert_eq!(w.matches("<Environment ").count(), 2);
+    for (id, condition, system) in [("ConsolePath", "ALLUSERS = 1", "yes"), ("UserConsolePath", "NOT ALLUSERS", "no")] {
+        let marker = format!(r#"<Component Id="{id}" Condition="{condition}""#);
+        let comp = w.split(&marker).nth(1).unwrap().split("</Component>").next().unwrap();
+        assert!(comp.contains(&format!(r#"System="{system}""#)));
+        assert!(comp.contains(r#"Name="PATH" Value="[INSTALLFOLDER]" Permanent="no" Part="last""#));
     }
     // each Explorer verb registered once
     for k in ["*\\shell\\Shield.Encrypt", "Directory\\shell\\Shield.Encrypt", ".shd\\shell\\Shield.Decrypt", "*\\shell\\Shield.Open", "*\\shell\\Shield.Wipe", "Directory\\shell\\Shield.Wipe"] {
@@ -83,7 +93,7 @@ fn open_in_shield_is_offered_on_every_file() {
     let w = read("installer/windows/installer.wxs");
     let start = w.find("<Component Id=\"ShellOpenAny\"").unwrap();
     let comp = &w[start..start + w[start..].find("</Component>").unwrap()];
-    assert!(comp.contains("Root=\"HKLM\" Key=\"Software\\Classes\\*\\shell\\Shield.Open\""), "{comp}");
+    assert!(comp.contains("Root=\"HKCR\" Key=\"*\\shell\\Shield.Open\""), "{comp}");
     assert!(comp.contains("Name=\"MultiSelectModel\" Value=\"Single\""), "{comp}");
     assert!(comp.contains("--open \"%1\""), "{comp}");
     assert!(!w.contains("Key=\"SystemFileAssociations\\.shd\\shell\\Shield.Open\""), "the .shd-only open verb is gone");

@@ -231,8 +231,14 @@ pub fn check(s: &mut Settings, p: &Path, legacy: bool) {
     };
     if !ok {
         let migration = legacy && s.auth.is_none() && !key_file;
-        s.reset_protected();
+        if !s.same_encryption_as(&Settings::default()) && !migration {
+            s.load_issues.push(crate::i18n::t("set.cat_encryption").to_string());
+            if s.default_pim != Settings::default().default_pim {
+                s.load_issues.push("PIM".to_string());
+            }
+        }
         s.auth = None;
+        s.reset_protected();
         s.tampered = !migration;
     }
 }
@@ -274,6 +280,7 @@ pub fn set_password(s: &mut Settings, new_pw: &[u8], current: Option<&Unlocked>)
     let (v, key) = derive(new_pw, &salt)?;
     let prev = current.map(|c| c.verifier);
     s.auth = Some(Auth { salt, verifier: v, mac: [0; 64] });
+    s.protect_encryption = true;
     Ok(Unlocked { key, verifier: v, prev })
 }
 
@@ -308,10 +315,13 @@ pub fn authorize(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<(), Str
     if disk.tampered && disk.auth.is_some() {
         return Err(coded(C_NEED_PW, "set.guard_failed"));
     }
-    // A locked encryption policy cannot be disabled by a reset.
+    // The legacy flag controls MAC encoding only. Even an old profile with it off
+    // and a fresh profile without a password must keep all six defaults unchanged.
     let mut safe = Settings::default();
     safe.auth.clone_from(&disk.auth);
-    if s.auth == disk.auth && (disk.mac_text() == s.mac_text() || (!disk.protect_encryption && safe.mac_text() == s.mac_text())) {
+    safe.protect_encryption = disk.protect_encryption;
+    if s.auth == disk.auth && disk.same_encryption_as(s) && s.protect_encryption == disk.protect_encryption
+        && (disk.mac_text() == s.mac_text() || safe.mac_text() == s.mac_text()) {
         return Ok(());
     }
     Err(coded(C_NEED_PW, if disk.auth.is_some() { "set.pw_needed" } else { "set.pw_setup_needed" }))
@@ -372,6 +382,8 @@ fn seal_settings(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<Setting
         Some(u) => Zeroizing::new(*u.key),
         None => read_key(p).ok_or_else(|| coded(C_NEED_PW, "set.pw_needed"))?,
     };
+    // Upgrade valid old authenticated profiles only after checking their old MAC and guard.
+    c.protect_encryption = true;
     let m = mac_of(&key, &c);
     if let Some(a) = c.auth.as_mut() {
         a.mac = m;

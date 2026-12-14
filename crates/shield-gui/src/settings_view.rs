@@ -69,15 +69,13 @@ pub fn view(ui: &mut egui::Ui, sh: &mut Shell) {
             Category::Security => security(ui, sh),
             Category::Encryption => {
                 let protect = sh.encryption_locked();
-                if locked {
-                    if protect {
-                        warn(ui, t("set.enc_locked"));
-                    }
+                if protect {
+                    warn(ui, t("set.enc_locked"));
                     if ui.button(t("set.enc_security")).clicked() {
                         sh.set_cat = Category::Security;
                     }
                 }
-                ui.add_enabled_ui(!protect, |ui| encryption(ui, &mut sh.set, locked));
+                ui.add_enabled_ui(!protect, |ui| encryption(ui, &mut sh.set));
             }
             Category::Explorer => explorer(ui, sh),
             Category::Update => {
@@ -234,7 +232,6 @@ fn security_protected(ui: &mut egui::Ui, s: &mut Settings) {
         hint(ui, t("set.motw_hint"));
     });
     section(ui, t("set.cat_encryption"), |ui| {
-        ui.checkbox(&mut s.protect_encryption, t("set.enc_lock"));
         hint(ui, t("set.enc_lock_hint"));
     });
     section(ui, t("set.wipe_section"), |ui| {
@@ -243,7 +240,7 @@ fn security_protected(ui: &mut egui::Ui, s: &mut Settings) {
     });
 }
 
-fn encryption(ui: &mut egui::Ui, s: &mut Settings, locked: bool) {
+fn encryption(ui: &mut egui::Ui, s: &mut Settings) {
     section(ui, t("set.cat_encryption"), |ui| {
         let labels: Vec<(Strength, &str)> = Strength::ALL.iter().map(|x| (*x, x.label())).collect();
         combo(ui, "strength", t("set.strength"), &mut s.strength, &labels);
@@ -260,7 +257,7 @@ fn encryption(ui: &mut egui::Ui, s: &mut Settings, locked: bool) {
         });
         ui.checkbox(&mut s.shred_default, t("set.shred_default"));
         hint(ui, t("set.shred_default_hint"));
-        ui.add_enabled_ui(!locked, |ui| crate::ui::passes_picker(ui, &mut s.shred_passes));
+        crate::ui::passes_picker(ui, &mut s.shred_passes);
         hint(ui, t("v.passes_hint"));
         combo(ui, "naming", t("set.naming"), &mut s.naming, &[(Naming::Append, "report.pdf.shd"), (Naming::Replace, "report.shd")]);
     });

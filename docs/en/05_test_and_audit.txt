@@ -1,3 +1,25 @@
+SHIELD 3.4.2 tests and review
+==============================
+2026-12-14 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --no-fail-fast --workspace --release --locked
+  Windows 410 passed, 0 failed, 3 ignored by default
+  Linux   413 passed, 0 failed, 2 ignored by default
+Both passed Clippy with warnings denied and all 47 Nautilus checks passed. The default exclusions
+cover fixture generation, a live GitHub test and a Windows child helper. Tested DLL and .so recovery,
+including missing and damaged v2/v3 parts. Tested all six defaults before password setup, after relock,
+on reset and merge, and when upgrading old settings. Checked tab order and button bounds at four widths.
+Windows Installer costing checked both scopes in Korean and English without installing. The test scope
+excludes real administrator installs, uninstall, cross-account upgrades and native FUSE desktop sessions.
+Early Windows tests reported access denied under the working tree. Isolated retries and the full suite
+passed in a user temporary folder. The original cause remains undetermined.
+Ubuntu 24.04 on WSL 1 ran the old and revised GUIs on the same 1920x1080 headless Weston 13 display.
+Both top-level Wayland windows reported geometry of 1048x732 before and 1112x776 after, including
+decorations. Requested content areas changed from 1040x700 to 1104x744. Windows keeps 1040x700.
+Unit tests cover X11 sizing on small screens, a secondary monitor and fractional scaling. X11 and
+physical GNOME sessions were not measured.
+
+
 SHIELD 3.4.1 tests and review
 ==============================
 2026-12-14 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64

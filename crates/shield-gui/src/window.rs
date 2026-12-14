@@ -1,9 +1,8 @@
 //! Window geometry for both windows on both systems (3.0.0 §2): one set of constants, the
 //! remembered position and its checks.
 //!
-//! * Size: `DEFAULT_SIZE` / `MIN_SIZE` / `RESIZABLE` in logical points, the same on Windows and
-//!   Linux (no per-OS values). Logical points times the display scale give pixels; Linux used to
-//!   get a guessed scale on X11, see `shield_platform::display` (fixed before the window exists).
+//! * Size: Linux gets a little more space at launch, bounded by the monitor when
+//!   available. Use logical points so egui applies the native scale exactly once.
 //! * Position: saved in physical pixels when it changes (not while minimized), restored at the
 //!   next start after `ui_prefs::restore_position` checked it against the connected monitors,
 //!   and corrected on the first frames if the window landed elsewhere (mixed-scale monitors).
@@ -13,8 +12,11 @@ use crate::settings::{EnvKey, Settings};
 use crate::ui_prefs::{restore_position, RectPx, WinPos};
 use eframe::egui;
 
-/// Default inner size in logical points (2.1.0 value, both systems).
-pub const DEFAULT_SIZE: [f32; 2] = [1040.0, 700.0];
+/// Original Windows size and the slightly larger Linux launch size in logical points.
+const WINDOWS_SIZE: [f32; 2] = [1040.0, 700.0];
+const LINUX_SIZE: [f32; 2] = [1104.0, 744.0];
+#[cfg(test)]
+pub const DEFAULT_SIZE: [f32; 2] = if cfg!(target_os = "linux") { LINUX_SIZE } else { WINDOWS_SIZE };
 /// Smallest inner size in logical points (both systems).
 pub const MIN_SIZE: [f32; 2] = [800.0, 560.0];
 pub const RESIZABLE: bool = true;
@@ -48,9 +50,26 @@ fn rects(m: &[shield_platform::Monitor]) -> Vec<RectPx> {
     m.iter().map(|m| RectPx { x: m.x, y: m.y, w: m.w, h: m.h }).collect()
 }
 
-/// Physical outer size of a default window on a monitor with this scale (frame included roughly).
-fn size_px(scale: f32) -> (i32, i32) {
-    ((DEFAULT_SIZE[0] * scale) as i32 + 16, ((DEFAULT_SIZE[1] + TITLE_H) * scale) as i32 + 8)
+fn monitor_for(monitors: &[shield_platform::Monitor], pos: Option<WinPos>) -> Option<&shield_platform::Monitor> {
+    let saved = pos.and_then(|p| monitors.iter().find(|m| {
+        p.x >= m.x && p.x < m.x.saturating_add(m.w) && p.y >= m.y && p.y < m.y.saturating_add(m.h)
+    }));
+    saved.or_else(|| monitors.iter().find(|m| m.primary)).or(monitors.first())
+}
+
+/// X11 reports physical monitor sizes. Leave space for a dock, panel and title bar.
+/// Wayland supplies no monitor list here, so the compositor constrains the initial request.
+fn launch_size(linux: bool, monitor: Option<&shield_platform::Monitor>) -> [f32; 2] {
+    if !linux {
+        return WINDOWS_SIZE;
+    }
+    let Some(m) = monitor.filter(|m| m.w > 0 && m.h > 0 && m.scale.is_finite() && m.scale > 0.0) else {
+        return LINUX_SIZE;
+    };
+    [
+        (m.w as f32 / m.scale - 88.0).floor().clamp(MIN_SIZE[0], LINUX_SIZE[0]),
+        (m.h as f32 / m.scale - 68.0).floor().clamp(MIN_SIZE[1], LINUX_SIZE[1]),
+    ]
 }
 
 /// Where the window should open (physical pixels), or None for the default (centred).
@@ -61,19 +80,21 @@ pub fn target_position(set: &Settings, k: WinKind, monitors: Option<&[shield_pla
     let m = monitors?;
     let p = saved(set, k)?;
     // the scale of the monitor it was on (the primary one when it's gone)
-    let on = m.iter().find(|m| p.x >= m.x && p.x < m.x + m.w && p.y >= m.y && p.y < m.y + m.h).or_else(|| m.iter().find(|m| m.primary)).or(m.first())?;
-    let (w, h) = size_px(on.scale);
+    let on = monitor_for(m, Some(p))?;
+    let [width, height] = launch_size(cfg!(target_os = "linux"), Some(on));
+    let (w, h) = ((width * on.scale) as i32 + 16, ((height + TITLE_H) * on.scale) as i32 + 8);
     restore_position(Some(p), w, h, (TITLE_H * on.scale) as i32, &rects(m))
 }
 
 /// The window's builder: same size rules everywhere; a checked remembered position (converted to
 /// the points egui expects: egui multiplies by the primary monitor's scale at creation).
 pub fn viewport(title: &str, icon: egui::IconData, target: Option<WinPos>, monitors: Option<&[shield_platform::Monitor]>) -> egui::ViewportBuilder {
+    let monitor = monitors.and_then(|m| monitor_for(m, target));
     let mut b = egui::ViewportBuilder::default()
         .with_title(title)
         .with_app_id("shield")
         .with_icon(icon)
-        .with_inner_size(DEFAULT_SIZE)
+        .with_inner_size(launch_size(cfg!(target_os = "linux"), monitor))
         .with_min_inner_size(MIN_SIZE)
         .with_resizable(RESIZABLE)
         .with_drag_and_drop(true);
@@ -159,13 +180,13 @@ mod tests {
     use shield_platform::Monitor;
 
     #[test]
-    fn one_size_for_every_system() {
+    fn both_windows_use_the_shared_geometry_policy() {
         // the only place sizes are defined; lib.rs uses `viewport` for both windows
-        assert_eq!(DEFAULT_SIZE, [1040.0, 700.0]);
+        let expected = if cfg!(target_os = "linux") { [1104.0, 744.0] } else { [1040.0, 700.0] };
         assert_eq!(MIN_SIZE, [800.0, 560.0]);
         let icon = egui::IconData { rgba: vec![0; 4], width: 1, height: 1 };
         let b = viewport("t", icon, None, None);
-        assert_eq!(b.inner_size, Some(egui::vec2(DEFAULT_SIZE[0], DEFAULT_SIZE[1])));
+        assert_eq!(b.inner_size, Some(egui::vec2(expected[0], expected[1])));
         assert_eq!(b.min_inner_size, Some(egui::vec2(MIN_SIZE[0], MIN_SIZE[1])));
         assert_eq!(b.resizable, Some(RESIZABLE));
         assert_eq!(b.position, None, "no remembered position: centred");
@@ -175,6 +196,21 @@ mod tests {
             assert!(!s.contains("with_inner_size(") && !s.contains("with_min_inner_size("), "{f} must use window::viewport");
             assert!(!s.contains("cfg(target_os"), "{f}: no per-OS window code");
         }
+    }
+
+    #[test]
+    fn linux_startup_preserves_space_for_desktop_panels_and_scales_once() {
+        let full = Monitor { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0, primary: true };
+        let small = Monitor { x: -1366, y: 0, w: 1366, h: 768, scale: 1.0, primary: false };
+        let monitors = [full, small];
+        assert_eq!(launch_size(true, monitor_for(&monitors, None)), [1104.0, 744.0]);
+        assert_eq!(launch_size(true, monitor_for(&monitors, Some(WinPos { x: -1200, y: 0 }))), [1104.0, 700.0]);
+        let fractional = Monitor { scale: 1.5, ..full };
+        assert_eq!(launch_size(true, Some(&fractional)), [1104.0, 652.0]);
+        assert_eq!(launch_size(false, Some(&fractional)), [1040.0, 700.0]);
+        assert_eq!(launch_size(true, None), [1104.0, 744.0]);
+        let tiny = Monitor { w: 800, h: 600, ..full };
+        assert_eq!(launch_size(true, Some(&tiny)), MIN_SIZE);
     }
 
     #[test]

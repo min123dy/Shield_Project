@@ -12,8 +12,8 @@
 //!    it reads them without following links, copies the bytes into a new folder
 //!    `%ProgramData%\Shield\update\<random>` that only SYSTEM and Administrators can access
 //!    (protected DACL, no inheritance), verifies the copies with its own embedded release keys
-//!    and version, and installs only from the copy. `%ProgramData%\Shield` is created by the MSI
-//!    with that DACL; an existing folder is used only when an administrator account owns it
+//!    and version, and installs only from the copy. `%ProgramData%\Shield` is created on demand by
+//!    this helper with that DACL; an existing folder is used only when an administrator account owns it
 //!    (`secure_parent`, 3.1.0 review 2 #3).
 //! 3. msiexec must not run while a Shield program file is in use, so the helper copies itself
 //!    into that folder, starts the copy (`--install-update-run <folder>`, still elevated) and
@@ -232,7 +232,7 @@ pub(crate) fn owner_sid(f: &File) -> io::Result<String> {
     }
 }
 
-/// `%ProgramData%\Shield` and `...\update`: created with `ADMIN_DACL` (the MSI creates
+/// `%ProgramData%\Shield` and `...\update`: created with `ADMIN_DACL` (older MSIs created
 /// `%ProgramData%\Shield` that way on installation). An existing folder (users may create folders
 /// in ProgramData) is used only when it is a real folder - checked on a handle that does not
 /// follow junctions or links, so it cannot be swapped between check and change - owned by
@@ -381,7 +381,7 @@ pub fn run_stage2(args: &[String]) -> i32 {
     let dir = pkg.parent().map(Path::to_path_buf).unwrap_or_default();
     let code = (|| -> io::Result<i32> {
         let msiexec = super::fs::system_dir().ok_or_else(|| io::Error::other("System32"))?.join("msiexec.exe");
-        let st = std::process::Command::new(msiexec).raw_arg("/i").raw_arg(quote_arg(&pkg)?).status()?;
+        let st = std::process::Command::new(msiexec).raw_arg("/i").raw_arg(quote_arg(&pkg)?).raw_arg("ALLUSERS=1").status()?;
         Ok(st.code().unwrap_or(1))
     })()
     .unwrap_or(1);
