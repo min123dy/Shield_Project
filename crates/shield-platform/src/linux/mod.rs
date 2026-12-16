@@ -15,6 +15,16 @@ mod tests;
 
 /// System helpers (memory, processes, UI language, time, pkexec).
 pub mod sys {
+    /// Per-user MSI handoff exists only on Windows.
+    pub mod user_update {
+        pub fn current_install() -> Option<std::path::PathBuf> {
+            None
+        }
+
+        pub fn start(_: &std::path::Path, _: &str, _: &[u8], _: &[u8; 32]) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::Unsupported.into())
+        }
+    }
     pub use super::storage::{volume_label, wipe_free_space};
     pub use super::install::{
         create_update_file, helper_allowed, input_owner_ok, install_from_private, install_package, package_kind, remove_private_dir, root_dir_ok, run_update_helper, update_helper_allowed,

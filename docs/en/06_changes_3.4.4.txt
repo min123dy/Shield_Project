@@ -1,0 +1,11 @@
+SHIELD 3.4.4 changes
+
+- Per-user 3.4.2 and 3.4.3 detected newer releases but did not select an MSI. Their manual update prompt
+  incorrectly reported that the signed package was missing.
+- For these per-user installations, verify the signed 3.4.4 MSI and choose Just me once. From 3.4.4 onward,
+  run normally to receive updates inside the app. Installation still requires confirmation.
+- Shield checks both installed components and their version in the current user's MSI registration. A signed
+  console copy holds the package open and checks signatures, version and digest before installation without elevation.
+- The machine-wide MSI helper is unchanged. Portable and standalone downloads still require manual updates.
+- The package and per_user_msi fields in shield update --check --json identify the running installation.
+- Container formats and SDK ABI are unchanged.

@@ -1,3 +1,20 @@
+SHIELD 3.4.4 security review · 2026-12-16
+=========================================
+- Per-user 3.4.2 and 3.4.3 showed a release link when the all-user helper was unavailable. Version checks
+  and signature tests alone missed this installation detection issue.
+- The current-user MSI registration, version, GUI and console component paths and running program must agree.
+  The user path requires a known non-elevated token. The machine-wide helper remains separate.
+- After confirmation, an authenticated console copy runs from the private download directory. It holds the
+  package against writes and replacement, verifies both signatures, digest, version, validity, revocations
+  and local update history, then repeats the checks after the parent exits. It requests ALLUSERS=2 and
+  MSIINSTALLPERUSER=1 without forcing a reboot. The updater tries to remove the MSI after installation.
+  The copied console and remaining files are subject to the normal stale download cleanup.
+- An attacker already controlling the user account can still replace the user-owned application or remove local
+  history. The existing four advisories and five maintenance warnings remain under RustSec e6a4960.
+  cargo audit and cargo deny passed under the existing exceptions. No additional exceptions were added.
+- Microsoft Windows Installer documentation
+  https://learn.microsoft.com/en-us/windows/win32/msi/msiinstallperuser
+
 SHIELD 3.4.3 security review · 2026-12-16
 =========================================
 - Grouping is a UI preference that determines how many containers are created. It is separate from the six

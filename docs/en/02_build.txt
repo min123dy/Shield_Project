@@ -1,15 +1,15 @@
-SHIELD 3.4.3 - Building
+SHIELD 3.4.4 - Building
 =======================
 한국어: docs\02_빌드_방법.txt
 
 Windows MSI scope check
-  pwsh -File installer/windows/test_scope.ps1 -Msi dist/Shield_v3.4.3_x64.msi
+  pwsh -File installer/windows/test_scope.ps1 -Msi dist/Shield_v3.4.4_x64.msi
   Use a locally built MSI. The check runs the scope selection and directory costing rules without installing.
   For an existing machine-wide deployment or a silent machine upgrade, specify ALLUSERS=1.
   The noninteractive default is per-user. Use ALLUSERS=2 MSIINSTALLPERUSER=1 to request it explicitly.
   https://learn.microsoft.com/en-us/windows/win32/msi/single-package-authoring
 
-Testing the 3.4.3 updater
+Testing the 3.4.4 updater
 -------------------------
 Embed https://github.com/min123dy/Shield_Project at build time. An unsigned local build with
 the correct public key can verify published updates. Its unsigned output cannot be installed
@@ -27,7 +27,7 @@ older policykit-1 package for interactive in-app updates.
 
 1. Layout
 ---------
-Cargo.toml                workspace (shield-platform, shield-core, shield-gui, shield-cli, shield-sdk), version 3.4.3
+Cargo.toml                workspace (shield-platform, shield-core, shield-gui, shield-cli, shield-sdk), version 3.4.4
 crates\                   the four crates (01_overview section 3)
 keys\release_key.asc      release public key to embed (public key only; never put a secret key in the repository)
 installer\windows\        installer.wxs, installer.ko-KR.wxl, installer.en-US.wxl
@@ -95,28 +95,28 @@ on every file.
 
 6. Artifacts (dist\)
 --------------------
-  Shield_v3.4.3_x64.msi                  Windows installer (shield-gui.exe + shield.exe, PATH entry)
-  Shield_v3.4.3_x64_portable.exe         Windows portable GUI
-  shield-console_v3.4.3_windows_x64.exe  Windows console only (no GUI dependencies)
-  shield_v3.4.3_amd64.deb / _arm64.deb   Debian / Ubuntu packages
-  Shield_v3.4.3_x86_64.AppImage / _aarch64.AppImage
-  shield-console_v3.4.3_linux_x64 / _linux_arm64   static musl console
-  shield_v3.4.3_x86_64.rpm               optional
-  Shield_Project_v3.4.3.zip              source (without target, dist, .git, secret keys, .env ...; stops on a secret key block)
-  Shield_v3.4.3_release.txt              release manifest v1 (read by 3.0.0 and the earlier 3.1.0 build; fixed format)
-  Shield_v3.4.3_release_v2.txt           release manifest v2 (read by 3.1.0 final and later; added in 3.1.0 final)
+  Shield_v3.4.4_x64.msi                  Windows installer (shield-gui.exe + shield.exe, PATH entry)
+  Shield_v3.4.4_x64_portable.exe         Windows portable GUI
+  shield-console_v3.4.4_windows_x64.exe  Windows console only (no GUI dependencies)
+  shield_v3.4.4_amd64.deb / _arm64.deb   Debian / Ubuntu packages
+  Shield_v3.4.4_x86_64.AppImage / _aarch64.AppImage
+  shield-console_v3.4.4_linux_x64 / _linux_arm64   static musl console
+  shield_v3.4.4_x86_64.rpm               optional
+  Shield_Project_v3.4.4.zip              source (without target, dist, .git, secret keys, .env ...; stops on a secret key block)
+  Shield_v3.4.4_release.txt              release manifest v1 (read by 3.0.0 and the earlier 3.1.0 build; fixed format)
+  Shield_v3.4.4_release_v2.txt           release manifest v2 (read by 3.1.0 final and later; added in 3.1.0 final)
   a .sig for each, the public key .asc, VERIFY.txt (when signed), SHA256SUMS.txt (always)
 Manifest v1 format (LF; 3.0.0's parser accepts exactly this, so it is not changed):
   Shield release manifest 1
-  version 3.4.3
+  version 3.4.4
   sha256 <64 lowercase hex digits> <file name>
 Manifest v2 format (LF; the whole file is signed; update::manifest2):
   Shield release manifest 2
-  version 3.4.3
+  version 3.4.4
   release_id <integer, grows with every release; the scripts use the build time in seconds>
   issued_at <Unix seconds>
   expires_at <Unix seconds; the scripts use +365 days, clients accept at most 400 days>
-  min_allowed_version 3.4.3
+  min_allowed_version 3.4.4
   revoked_key <40 upper-case hex digits>   (one per line of keys\revoked_keys.txt; none if empty; at most 64)
   sha256 <64 lowercase hex digits> <file name>
 Updates (3.1.0 final) check the v2 manifest signature -> issue time and expiry (24 h clock tolerance) -> version (equal
@@ -205,9 +205,9 @@ Windows (after installing)
   [ ] Right-click files/folders "Secure delete with SHIELD" -> Secure delete tab: warning -> limits checkbox ->
       6-character code; cancelling deletes nothing. C:\, C:\Windows and the user profile root are refused (docs/10)
   [ ] After uninstalling, PATH entry and context menu entries are gone
-  [ ] With 2.1.0 installed (Korean and English MSI, each), install 3.4.3 -> one Shield in Programs, one set of
+  [ ] With 2.1.0 installed (Korean and English MSI, each), install 3.4.4 -> one Shield in Programs, one set of
       context menu entries, the install folder once in PATH (table in 05_test_and_audit.txt 8.4)
-  [ ] Install 3.4.3 manually over 3.0.0 and by signed update over 3.1.0 -> "Open in SHIELD" appears once on a .shd and
+  [ ] Install 3.4.4 manually over 3.0.0 and by signed update over 3.1.0 -> "Open in SHIELD" appears once on a .shd and
       once on other files (the old .shd-only entry is gone); "Encrypt" and double-clicking a .shd are unchanged
   [ ] In-app update: one UAC prompt (the installed shield-gui.exe --install-update runs elevated); after the install, starting Shield again runs the new version
   [ ] Move and close the window, open it again: same place; after unplugging that monitor it opens on screen
@@ -234,7 +234,7 @@ Both
   [ ] Verify the fingerprint of keys\release_key.asc through an independent channel and confirm the signing secret
       matches the embedded public key
   [ ] Consider a dedicated expiring signing subkey and an offline backup key (docs/07; recommendations, not gates)
-  [ ] Cargo.toml version = 3.4.3, tag v3.4.3, the docs\06_3.4.3 heading and the MSI ProductVersion agree (release_tests)
+  [ ] Cargo.toml version = 3.4.4, tag v3.4.4, the docs\06_3.4.4 heading and the MSI ProductVersion agree (release_tests)
   [ ] UpgradeCode 6B1E5C0A-3D7F-4C52-9A1B-0F8E2D4C7A91 unchanged, MajorUpgrade IgnoreLanguage="yes" (release_tests)
   [ ] Built with SHIELD_REPO_URL (https://github.com/<owner>/<repo>) and the public key (keys\release_key.asc, no
       private key)
@@ -250,7 +250,7 @@ Both
   [ ] Environment release-signing: reviewers, v* tags only, both secrets in the environment, not repository-wide
   [ ] The signing passphrase and private keys are not in the repository, logs or the zip (the zip's key scan passes)
 
-3.4.3 SDK build and checks
+3.4.4 SDK build and checks
 --------------------------
 The default variants include sdk. Add sdk explicitly when restricting -Variants or --variants.
 The Windows x64 SDK ZIP contains the DLL and import library. The Linux x86_64 tar.gz contains

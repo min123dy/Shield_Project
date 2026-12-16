@@ -5,6 +5,7 @@ mod entropy;
 mod erase;
 pub mod fs;
 mod install;
+pub mod user_update;
 pub mod mem;
 mod shell;
 mod storage;
@@ -15,6 +16,7 @@ mod tests;
 
 /// System helpers (memory, processes, UI language, time, sealing, the elevated TRIM helper).
 pub mod sys {
+    pub use super::user_update;
     pub use super::storage::{volume_label, wipe_free_space};
     pub use super::install::{
         create_update_file, install_from_private, install_package, package_kind, remove_private_dir, run_update_helper, update_helper_allowed, update_input_owner_ok, update_private_dir, update_state_path, Installed,

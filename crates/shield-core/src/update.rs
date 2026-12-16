@@ -229,11 +229,26 @@ fn fetch_small(url: &str, cancel: &dyn Fn() -> bool) -> Result<Vec<u8>, String> 
     Ok(v)
 }
 
+/// Keep release asset selection separate from the reason a manual update may be needed.
+pub fn local_package() -> Option<&'static str> {
+    if crate::settings::portable_dir().is_some() { None } else { shield_platform::sys::package_kind() }
+}
+
+pub fn user_msi() -> bool {
+    crate::settings::portable_dir().is_none() && shield_platform::sys::user_update::current_install().is_some()
+}
+
+pub fn install_note() -> &'static str {
+    crate::i18n::t(if user_msi() { "upd.user_install" } else { "upd.install_note" })
+}
+
+pub fn page_note() -> &'static str {
+    crate::i18n::t(if local_package().is_some() { "upd.no_package" } else { "upd.manual" })
+}
+
 /// Asks GitHub for the latest release of the embedded repository.
 pub fn check() -> Result<Check, String> {
-    // Portable and standalone copies only get the release link.
-    let kind = if crate::settings::portable_dir().is_some() { None } else { shield_platform::sys::package_kind() };
-    check_for(Version::current(), kind)
+    check_for(Version::current(), local_package())
 }
 
 fn check_for(current: Version, kind: Option<&str>) -> Result<Check, String> {
@@ -288,7 +303,9 @@ fn kind_of(name: &str) -> Option<&'static str> {
 
 impl Drop for Downloaded {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
+        if !self.dir.as_os_str().is_empty() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
 }
 
@@ -467,13 +484,29 @@ impl Write for HashWriter<'_> {
 /// can write, verifies the copies itself and installs the copy. Its answer tells "signature or
 /// hash refused" (`upd.rejected`) apart from "the user declined the prompt" (`upd.declined`).
 /// AppImage (no privileges): replaced in place, the copy re-checked against the manifest hash.
-/// The download folder is removed in every case (the helper works on its own copies).
-pub fn install(d: Downloaded) -> Result<Installed, String> {
+/// The per-user MSI process takes ownership of its private directory on successful handoff.
+pub fn install(mut d: Downloaded) -> Result<Installed, String> {
     // The user may have left the prompt open. Check freshness and revocations again,
     // including for AppImage where no privileged helper runs.
     crate::manifest2::check(&d.manifest, crate::manifest2::now(), Version::current(), &d.signer.fingerprint)?;
     crate::manifest2::remember_release(&d.state, &d.manifest, &d.signer.fingerprint)?;
     crate::entropy::clear_pool();
+    if d.kind == "msi" {
+        if crate::settings::portable_dir().is_some() {
+            return Err(msg("upd.manual"));
+        }
+        if let Some(cli) = shield_platform::sys::user_update::current_install() {
+            // Use only the signed installed console, never an executable from the release API.
+            let bytes = read_no_follow(&cli, MAX_PACKAGE)?;
+            let sig = read_no_follow(&cli.with_extension("exe.sig"), MAX_SMALL)?;
+            let certs = crate::buildinfo::release_keys();
+            let signer = verify_release(certs, &bytes, &sig).map_err(|x| msgf("upd.sig_failed", x))?;
+            crate::manifest2::check(&d.manifest, crate::manifest2::now(), Version::current(), &signer.fingerprint)?;
+            shield_platform::sys::user_update::start(&d.dir, &d.version.to_string(), &bytes, &d.sha256).map_err(|e| msgf("upd.install_failed", e))?;
+            d.dir.clear();
+            return Ok(Installed::ExitNow);
+        }
+    }
     if d.kind == "AppImage" {
         let want = d.sha256;
         let check = move |p: &Path| sha256_file(p).is_ok_and(|h| crate::password::ct_eq(&h, &want));
@@ -618,6 +651,10 @@ pub fn copy_inputs(src: &UpdateFiles, dest: &Path, kind: &str) -> Result<UpdateC
 /// helper's own build, never a value from the caller), installer SHA-256 as listed, installer
 /// signature. `certs`: the helper's own embedded keys.
 pub fn verify_copies(c: &UpdateCopies, certs: &[Cert], current: Version, kind: &str, now: i64) -> Result<Verified, String> {
+    verified_manifest(c, certs, current, kind, now).map(|(signer, _)| signer)
+}
+
+fn verified_manifest(c: &UpdateCopies, certs: &[Cert], current: Version, kind: &str, now: i64) -> Result<(Verified, crate::manifest2::Manifest), String> {
     let f = &c.files;
     let manifest = read_no_follow(&f.manifest, MAX_SMALL)?;
     let ms = verify_release(certs, &manifest, &read_no_follow(&f.manifest_sig, MAX_SMALL)?).map_err(|x| msgf("upd.sig_failed", x))?;
@@ -632,7 +669,32 @@ pub fn verify_copies(c: &UpdateCopies, certs: &[Cert], current: Version, kind: &
         return Err(msg("upd.hash_mismatch"));
     }
     let signer = verify_release(certs, &pkg, &read_no_follow(&f.pkg_sig, MAX_SMALL)?).map_err(|x| msgf("upd.sig_failed", x))?;
-    same_release_key(&ms, signer)
+    Ok((same_release_key(&ms, signer)?, m))
+}
+
+/// The non-elevated Windows process accepts only the canonical files of the approved
+/// version and compares the signed hash to the one confirmed by the parent.
+pub fn verify_user_msi(dir: &Path, version: &str, expected: &[u8; 32]) -> Result<(), String> {
+    let (signer, m) = user_msi_manifest(dir, version, expected, crate::buildinfo::release_keys(), Version::current(), crate::manifest2::now())?;
+    crate::manifest2::remember_release(&crate::manifest2::seen_path()?, &m, &signer.fingerprint)
+}
+
+fn user_msi_manifest(dir: &Path, version: &str, expected: &[u8; 32], certs: &[Cert], current: Version, now: i64) -> Result<(Verified, crate::manifest2::Manifest), String> {
+    let v = Version::parse(version).ok_or_else(|| msg("upd.bad_manifest"))?;
+    let pkg_name = package_name(v, "msi").ok_or_else(|| msg("upd.no_package"))?;
+    let manifest = manifest2_name(v);
+    let files = UpdateFiles {
+        pkg: dir.join(&pkg_name),
+        pkg_sig: dir.join(format!("{pkg_name}.sig")),
+        manifest: dir.join(&manifest),
+        manifest_sig: dir.join(format!("{manifest}.sig")),
+    };
+    let copies = UpdateCopies { files, pkg_name };
+    let (signer, m) = verified_manifest(&copies, certs, current, "msi", now)?;
+    if m.version != v || !crate::password::ct_eq(&m.sha256, expected) {
+        return Err(msg("upd.hash_mismatch"));
+    }
+    Ok((signer, m))
 }
 
 /// Entry point of the privileged helper (Windows: the installed `shield-gui.exe --install-update

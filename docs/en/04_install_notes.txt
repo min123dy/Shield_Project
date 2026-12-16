@@ -1,4 +1,4 @@
-■ Shield 3.4.3 setup - please read the warnings and the short guide
+■ Shield 3.4.4 setup - please read the warnings and the short guide
 
 Choose Just me for your own Programs folder or Everyone for a machine-wide installation.
 For MSI upgrades from 3.4.1 or earlier choose Everyone. Uninstall before changing scope.
@@ -19,7 +19,7 @@ Optional Serpent files (v3) require 3.3.0 or later. The default remains v2.
 - Screen capture protection (on by default) only blocks software capture such as screenshots and recordings.
 - This installer has no Authenticode signature, so SmartScreen ("Windows protected your PC") and UAC's "Unknown
   publisher" may appear. Verify the OpenPGP signature with the .sig and VERIFY.txt before installing:
-    gpg --import <key.asc>  ->  gpg --fingerprint <fingerprint>  ->  gpg --verify Shield_v3.4.3_x64.msi.sig Shield_v3.4.3_x64.msi
+    gpg --import <key.asc>  ->  gpg --fingerprint <fingerprint>  ->  gpg --verify Shield_v3.4.4_x64.msi.sig Shield_v3.4.4_x64.msi
   Compare the fingerprint with the one the developer published outside the repository (release notes, web page ...).
 - Update checks are off by default. When turned on, Shield only contacts GitHub, sends no identifying
   information, and installs a correctly signed newer version only after asking.
@@ -42,5 +42,5 @@ More in each window's 'Guide' tab and in 'Shield user guide' in the Start menu.
 
 If you have understood this, select the check box below and click [Install].
 
-Keep all numbered parts in one directory with their original names. Drop any part on the 3.4.3 decryption screen.
+Keep all numbered parts in one directory with their original names. Drop any part on the 3.4.4 decryption screen.
 Save generated passwords separately. Shield does not save them automatically.

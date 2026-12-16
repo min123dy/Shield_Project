@@ -1,3 +1,21 @@
+SHIELD 3.4.4 tests and checks
+==============================
+2026-12-16 · Windows x64 MSVC / Ubuntu 24.04 x86_64 on WSL 1
+
+cargo test --no-fail-fast --workspace --release --locked
+  Windows 415 passed, 0 failed, 4 ignored by default
+  Linux   416 passed, 0 failed, 2 ignored by default
+Clippy passed without warnings on both platforms. All 47 Nautilus integration cases passed.
+
+- Verified release discovery and the presence of a signed installer for a per-user 3.4.2 installation.
+  A separate registration check identified the installed GUI and CLI components of that per-user MSI.
+- Checked write and replacement denial for the held file, unrelated paths, portable names and installer scope arguments.
+- Signed fixtures checked rejection of a modified MSI, manifest, either signature, unexpected digest or same version.
+- A separate harness tested handoff, confirmation, parent exit and locking. The harness inspected the command
+  arguments and stopped before starting Windows Installer.
+- The counts exclude live update checks, real installations and upgrades to future versions. After installation
+  check that shield update --check --json reports package msi and per_user_msi true for a per-user MSI.
+
 SHIELD 3.4.3 tests and checks
 ==============================
 2026-12-16 · Windows x64 MSVC / Ubuntu 24.04 x86_64 on WSL 1

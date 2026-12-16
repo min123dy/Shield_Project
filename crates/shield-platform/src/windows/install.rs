@@ -4,6 +4,8 @@
 //! program running as the user could replace the file while the prompts were open and have it
 //! installed with administrator rights. Now:
 //!
+//! Per-user MSI updates are handled separately in user_update.rs and never use this helper.
+//! For all-user installations:
 //! 1. The normal (unelevated) Shield starts the *installed* `shield-gui.exe` (below Program
 //!    Files, writable by administrators only) elevated with
 //!    `--install-update "<msi>" "<msi.sig>" "<manifest>" "<manifest.sig>"` and waits for it.
@@ -44,15 +46,14 @@ pub const PKG_FILE: &str = "package.msi";
 const RUN_EXE: &str = "shield-update-run.exe";
 const ERROR_CANCELLED: i32 = 1223;
 
-/// Windows installs updates only through the elevated helper (`run_update_helper`).
+/// Windows does not support the AppImage replacement path.
 pub fn install_package(_pkg: &Path, _check: &dyn Fn(&Path) -> bool) -> PResult<Installed> {
-    Err(PlatformError::Unsupported("Windows installs updates only through the elevated helper"))
+    Err(PlatformError::Unsupported("Windows updates require an MSI"))
 }
 
 /// Installer kind this build updates with (asset name suffix).
 pub fn package_kind() -> Option<&'static str> {
-    // The standalone console has no trusted helper to start. Offer the page in that case.
-    installed_helper_exe().ok().map(|_| "msi")
+    (installed_helper_exe().is_ok() || super::user_update::current_install().is_some()).then_some("msi")
 }
 
 
@@ -134,21 +135,25 @@ pub fn run_update_helper(files: &[&Path; 4]) -> PResult<i32> {
 }
 
 /// The process token is elevated (UAC "run as administrator").
-pub fn is_elevated() -> bool {
+pub(super) fn elevation() -> Option<bool> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     unsafe {
         let mut tok = 0;
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) == 0 {
-            return false;
+            return None;
         }
         let mut e = TOKEN_ELEVATION { TokenIsElevated: 0 };
         let mut len = 0u32;
         let ok = GetTokenInformation(tok, TokenElevation, &mut e as *mut _ as _, core::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut len);
         CloseHandle(tok);
-        ok != 0 && e.TokenIsElevated != 0
+        (ok != 0).then_some(e.TokenIsElevated != 0)
     }
+}
+
+pub fn is_elevated() -> bool {
+    elevation() == Some(true)
 }
 
 /// The helper may only run elevated.

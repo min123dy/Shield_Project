@@ -53,14 +53,20 @@ pub fn verify(cx: &mut Ctx) -> Result<i32, String> {
 pub fn update(cx: &mut Ctx) -> R {
     let r = match update::check()? {
         Check::UpToDate(v) => {
-            cx.o.result(&tf("upd.up_to_date", &[&v]), json!({ "update": false, "current": v.to_string() }));
+            cx.o.result(&tf("upd.up_to_date", &[&v]), json!({ "update": false, "current": v.to_string(),
+                "package": update::local_package(), "per_user_msi": update::user_msi() }));
             return Ok(());
         }
         Check::Available(r) => r,
     };
-    let j = json!({ "update": true, "current": update::Version::current().to_string(), "available": r.version.to_string(), "page": r.page });
+    let j = json!({ "update": true, "current": update::Version::current().to_string(), "available": r.version.to_string(), "page": r.page,
+        "package": update::local_package(), "per_user_msi": update::user_msi(), "download_available": r.files.is_some() });
     if cx.a.has("check") || r.files.is_none() {
-        let text = format!("{}\n{}", tf("upd.available", &[&r.version]), r.page);
+        let mut text = tf("upd.available", &[&r.version]);
+        if r.files.is_none() {
+            text.push_str(&format!("\n{}", update::page_note()));
+        }
+        text.push_str(&format!("\n{}", r.page));
         cx.o.result(&text, j);
         return Ok(());
     }
@@ -80,7 +86,7 @@ pub fn update(cx: &mut Ctx) -> R {
         )
     })?;
     cx.o.info(&tf("upd.verified", &[&d.version, &d.signer.fingerprint]));
-    if !cx.o.confirm(&[t("upd.install_note").into()], &tf("upd.ask_install", &[&d.version]))? {
+    if !cx.o.confirm(&[update::install_note().into()], &tf("upd.ask_install", &[&d.version]))? {
         return Err(t("upd.cancelled").into());
     }
     match update::install(d)? {

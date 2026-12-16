@@ -412,10 +412,33 @@ fn helper_refusals_do_not_tell_what_exists() {
 }
 
 #[test]
+fn per_user_msi_checks_the_approved_package_and_signature_again() {
+    if std::env::consts::ARCH != "x86_64" {
+        return;
+    }
+    let dir = tdir();
+    let files = fixture_set(&dir);
+    let certs = [Cert::parse(&fx("key.asc")).unwrap()];
+    let digest: [u8; 32] = Sha256::digest(fx("pkg.bin")).into();
+    let verify = |v: &str, hash: &[u8; 32], current| user_msi_manifest(&dir, v, hash, &certs, current, NOW);
+    assert!(verify("9.9.9", &digest, V).is_ok());
+    assert!(verify("9.9.9", &[0; 32], V).is_err());
+    assert!(verify("9.9.9", &digest, Version(9, 9, 9)).is_err());
+    assert!(verify("../9.9.9", &digest, V).is_err());
+    for path in files.all() {
+        let old = std::fs::read(path).unwrap();
+        std::fs::write(path, b"changed").unwrap();
+        assert!(verify("9.9.9", &digest, V).is_err());
+        std::fs::write(path, old).unwrap();
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn every_update_signature_uses_the_release_policy() {
     let src = include_str!("update.rs");
     let code = &src[..src.find("#[cfg(test)]").unwrap()];
-    // 6: manifest + installer, dialog check, helper copies (2) and the helper's rollback-floor re-check
-    assert_eq!(code.matches("verify_release(certs, ").count(), 6, "manifest + installer, dialog check, helper and its rollback re-check");
+    // Also verify the installed signed console before starting a non-elevated copy.
+    assert_eq!(code.matches("verify_release(certs, ").count(), 7, "manifest + installer, dialog check, helpers and rollback re-check");
     assert!(!code.contains("sigverify::verify_any(") && !code.contains(".verify(&"), "no update signature checked with the general policy");
 }

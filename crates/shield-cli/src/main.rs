@@ -68,6 +68,12 @@ fn gui(_: &[String]) -> i32 {
 }
 
 fn real_main(mut argv: Vec<String>) -> i32 {
+    #[cfg(windows)]
+    if argv.first().map(String::as_str) == Some(shield_platform::sys::user_update::ARG) {
+        harden::harden_process();
+        let name = |v: &str| update::package_name(update::Version::parse(v)?, "msi");
+        return shield_platform::sys::user_update::run(&argv[1..], name, update::verify_user_msi).unwrap_or(code::USAGE);
+    }
     // TRIM after shredding may restart this program elevated (UAC) with a helper argument
     if let Some(c) = shield_platform::sys::elevated_helper(&argv) {
         return c;

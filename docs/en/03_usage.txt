@@ -1,10 +1,10 @@
-SHIELD 3.4.3 - Usage and safety notes
+SHIELD 3.4.4 - Usage and safety notes
 ====================================
 
 This file opens again from "Shield user guide" in the Start menu and as "usage.txt" in the install folder
 (Linux: /usr/share/doc/shield). The 'Guide' tab of both windows has the essentials. 한국어: docs\03_사용_방법.txt
 
-Quick start for 3.4.3
+Quick start for 3.4.4
 ---------------------
 - Choose a length and character classes in the generator. Reveal and save the password separately.
   In an interactive terminal run shield generate --length 32 --sets ulds
@@ -21,13 +21,13 @@ Quick start for 3.4.3
 
 0. Installing and upgrading
 ---------------------------
-- Open Shield_v3.4.3_x64.msi and select Just me (normally %LOCALAPPDATA%\Programs\Shield and user PATH)
+- Open Shield_v3.4.4_x64.msi and select Just me (normally %LOCALAPPDATA%\Programs\Shield and user PATH)
   or Everyone (Program Files and system PATH, requires administrator approval). Choose Everyone to upgrade
   older MSIs through 3.4.1. Uninstall before changing scope. Read the notice, tick the box and click Install.
   Use a new terminal for the shield command.
-- Linux: sudo apt install ./shield_v3.4.3_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
-  Without installing: chmod +x Shield_v3.4.3_x86_64.AppImage and run it, or the console-only
-  shield-console_v3.4.3_linux_x64.
+- Linux: sudo apt install ./shield_v3.4.4_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
+  Without installing: chmod +x Shield_v3.4.4_x86_64.AppImage and run it, or the console-only
+  shield-console_v3.4.4_linux_x64.
 - 3.0 uses the 2.x file format and opens 2.x containers. The 1.x format is not opened.
 - Verify downloads first: gpg --verify <file>.sig <file>, or with an installed Shield
   shield verify <file> <file>.sig --key <key.asc>. Compare the key fingerprint with the one the developer
@@ -242,7 +242,8 @@ Categories: General / Security / Encryption / File manager / Updates. Changes ap
   (rollback) are refused; only the release page link is shown. What was seen is kept in update_seen.txt in the config
   folder (safe to delete; protection just becomes weaker).
 - Before installing, typed passwords and open containers are wiped. On machine installs, Windows starts the MSI.
-  For Just me, use the release link, verify the MSI signature and reinstall with the same scope. Linux deb
+  Just me supports in-app updates from 3.4.4 when started normally. Close other Shield windows before installation.
+  On per-user 3.4.2 or 3.4.3, verify the MSI manually and select Just me for this first upgrade. Linux deb
   requests authentication via pkexec. If pkexec or an authentication agent is unavailable, verify the package
   and use the distribution's package manager. AppImages are replaced in place. Portable Windows copies and
   standalone consoles show the release page.

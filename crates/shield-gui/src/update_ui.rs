@@ -171,10 +171,11 @@ impl Updater {
         }
         if self.ask_download {
             let Some(r) = &self.available else { return self.ask_download = false };
-            let mut lines = vec![tf("upd.ask_download", &[&r.version, &update::Version::current()])];
-            if r.files.is_none() {
-                lines.push(t("upd.no_package").into());
-            }
+            let mut lines = if r.files.is_some() {
+                vec![tf("upd.ask_download", &[&r.version, &update::Version::current()])]
+            } else {
+                vec![tf("upd.available", &[&r.version]), update::page_note().into()]
+            };
             lines.push(r.page.clone());
             let label = if r.files.is_some() { t("upd.download") } else { t("upd.open_page") };
             if let Some(yes) = confirm_modal(ctx, "upd_dl", t("upd.title"), &lines, label) {
@@ -188,7 +189,7 @@ impl Updater {
         }
         if self.ask_install {
             let Some(d) = &self.ready else { return self.ask_install = false };
-            let lines = vec![tf("upd.ask_install", &[&d.version]), tf("upd.signed_by", &[&d.signer.fingerprint]), t("upd.install_note").into()];
+            let lines = vec![tf("upd.ask_install", &[&d.version]), tf("upd.signed_by", &[&d.signer.fingerprint]), update::install_note().into()];
             if let Some(yes) = confirm_modal(ctx, "upd_inst", t("upd.title"), &lines, t("upd.install")) {
                 self.ask_install = false;
                 self.install_requested = yes;
