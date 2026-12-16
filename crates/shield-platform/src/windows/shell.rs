@@ -5,27 +5,18 @@
 use crate::{CaptureState, PResult, PlatformError};
 use std::path::{Path, PathBuf};
 
-/// Top-level windows of this process (eframe has one), minus NVIDIA's OpenGL helper window.
-pub fn own_windows() -> Vec<isize> {
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId};
-    unsafe fn is_nvidia_dummy(h: HWND) -> bool {
-        let mut c = [0u16; 256];
-        let n = GetClassNameW(h, c.as_mut_ptr(), c.len() as i32);
-        n > 0 && String::from_utf16_lossy(&c[..n as usize]).eq_ignore_ascii_case("__wglDummyWindowFodder")
-    }
-    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
-        let v = &mut *(l as *mut Vec<isize>);
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(h, &mut pid);
-        if pid == std::process::id() && !is_nvidia_dummy(h) {
-            v.push(h);
+/// Use eframe's HWND, including before its first show. Do not enumerate windows
+/// to select a target: hidden WGL, driver and event-loop windows share our PID.
+pub(super) fn viewport(window: Option<isize>) -> Option<isize> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowThreadProcessId, GA_ROOT};
+    let h = window.filter(|&h| h != 0)?;
+    let mut pid = 0;
+    unsafe {
+        if GetWindowThreadProcessId(h, &mut pid) == 0 || pid != std::process::id() || GetAncestor(h, GA_ROOT) != h {
+            return None;
         }
-        1
     }
-    let mut v: Vec<isize> = Vec::new();
-    unsafe { EnumWindows(Some(cb), &mut v as *mut _ as LPARAM) };
-    v
+    Some(h)
 }
 
 pub const WDA_NONE: u32 = 0x00;
@@ -38,26 +29,19 @@ pub const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
 pub fn capture(window: Option<isize>, on: bool) -> PResult<CaptureState> {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_DISALLOW_PEEK, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_FORCE_ICONIC_REPRESENTATION};
     use windows_sys::Win32::UI::WindowsAndMessaging::SetWindowDisplayAffinity;
-    let wins = window.map(|w| vec![w]).unwrap_or_else(own_windows);
-    if wins.is_empty() {
-        return Err(PlatformError::Failed("no window".into()));
-    }
+    let h = viewport(window).ok_or_else(|| PlatformError::Failed("no Shield viewport".into()))?;
     let plan: &[u32] = if on { &[WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR] } else { &[WDA_NONE] };
-    let mut worst = CaptureState::Excluded;
-    for h in wins {
-        let done = plan.iter().copied().find(|&a| unsafe { SetWindowDisplayAffinity(h, a) } != 0);
-        let flag: i32 = on as i32;
-        for attr in [DWMWA_EXCLUDED_FROM_PEEK, DWMWA_DISALLOW_PEEK, DWMWA_FORCE_ICONIC_REPRESENTATION] {
-            unsafe { DwmSetWindowAttribute(h, attr as u32, &flag as *const i32 as _, 4) };
-        }
-        match done {
-            None => return Err(PlatformError::Io(std::io::Error::last_os_error())),
-            Some(WDA_NONE) => worst = CaptureState::Off,
-            Some(WDA_MONITOR) if worst == CaptureState::Excluded => worst = CaptureState::Monitor,
-            _ => {}
-        }
+    let done = plan.iter().copied().find(|&a| unsafe { SetWindowDisplayAffinity(h, a) } != 0)
+        .ok_or_else(std::io::Error::last_os_error)?;
+    let flag = i32::from(on);
+    for attr in [DWMWA_EXCLUDED_FROM_PEEK, DWMWA_DISALLOW_PEEK, DWMWA_FORCE_ICONIC_REPRESENTATION] {
+        unsafe { DwmSetWindowAttribute(h, attr as u32, &flag as *const i32 as _, 4) };
     }
-    Ok(worst)
+    Ok(match done {
+        WDA_NONE => CaptureState::Off,
+        WDA_MONITOR => CaptureState::Monitor,
+        _ => CaptureState::Excluded,
+    })
 }
 
 /// Opens a URL (already validated by the caller) with the default browser.

@@ -546,6 +546,8 @@ impl EncApp {
 
 impl eframe::App for EncApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        self.sh.bind_viewport(crate::capture::viewport(_frame));
         self.ui_frame(ctx);
     }
 }

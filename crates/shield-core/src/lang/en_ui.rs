@@ -3,8 +3,9 @@
 pub static T: crate::i18n::Table = &[
     ("set.guard_failed", "Settings were replaced or their protection could not be verified. Safe defaults are in use. Enter the original settings password to recover, or restore the original settings and protection files."),
     ("cli.reveal_blocked", "Password display is disabled or standard error is not a terminal. Run without --reveal."),
-    ("set.enc_lock_hint", "Only an unlocked profile can change compression, default PIM, key file size, source removal, overwrite passes or naming defaults."),
     ("set.enc_locked", "Create or unlock the settings password in Settings > Security to change encryption defaults."),
+    ("set.enc_lock", "Require the settings password to edit encryption defaults"),
+    ("set.enc_lock_hint", "When off, you can edit all six encryption defaults while settings are locked. Deletion confirmations and other security settings still apply."),
     ("set.enc_security", "Open security settings"),
     ("upd.top", "Check for updates"),
     ("batch.details", "Item results"),

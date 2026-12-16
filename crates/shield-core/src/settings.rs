@@ -106,6 +106,8 @@ pub struct Settings {
     pub wipe_needs_pw: bool,
     /// On-disk MAC format flag from 3.4.1. Never use it to decide whether editing is allowed.
     pub protect_encryption: bool,
+    /// Only a verified password owner can opt out. All six values stay authenticated.
+    pub encryption_needs_pw: bool,
     /// Settings password (salt, verifier); None = no password set.
     pub auth: Option<crate::settings_auth::Auth>,
     /// Runtime only: the protected values failed the MAC check at load and were reset.
@@ -177,6 +179,7 @@ impl Default for Settings {
             shred_passes: crate::wipe::Passes::Seven,
             wipe_needs_pw: true,
             protect_encryption: false,
+            encryption_needs_pw: true,
             auth: None,
             tampered: false,
             strength: crate::compress::Strength::Auto,
@@ -346,6 +349,7 @@ impl Settings {
         (self.auto_lock_min, self.lock_on_minimize, self.allow_reveal, self.clipboard_clear) = (d.auto_lock_min, d.lock_on_minimize, d.allow_reveal, d.clipboard_clear);
         self.lock_on_focus_loss = d.lock_on_focus_loss;
         self.wipe_needs_pw = d.wipe_needs_pw;
+        self.encryption_needs_pw = d.encryption_needs_pw;
         self.reset(Category::Encryption);
         self.protect_encryption &= self.auth.is_some();
         self.entropy_disabled.clear();
@@ -368,7 +372,11 @@ impl Settings {
             && self.shred_passes == other.shred_passes && self.naming == other.naming
     }
 
-    fn copy_encryption_from(&mut self, o: &Self) {
+    pub fn encryption_editable_without_unlock(&self) -> bool {
+        self.auth.is_some() && !self.encryption_needs_pw && !self.tampered && self.data_error.is_none()
+    }
+
+    pub(crate) fn copy_encryption_from(&mut self, o: &Self) {
         (self.strength, self.default_pim, self.keyfile_kib) = (o.strength, o.default_pim, o.keyfile_kib);
         (self.shred_default, self.naming, self.shred_passes) = (o.shred_default, o.naming, o.shred_passes);
     }
@@ -382,6 +390,7 @@ impl Settings {
         (self.auto_lock_min, self.lock_on_minimize, self.allow_reveal, self.clipboard_clear) = (o.auto_lock_min, o.lock_on_minimize, o.allow_reveal, o.clipboard_clear);
         self.lock_on_focus_loss = o.lock_on_focus_loss;
         self.wipe_needs_pw = o.wipe_needs_pw;
+        self.encryption_needs_pw = o.encryption_needs_pw;
         self.copy_encryption_from(o);
         self.protect_encryption = o.protect_encryption;
         self.entropy_disabled.clone_from(&o.entropy_disabled);
@@ -398,6 +407,9 @@ impl Settings {
         if self.protect_encryption {
             s.push_str(&format!("protect_encryption=true\nstrength={}\ndefault_pim={}\nkeyfile_kib={}\nshred_default={}\nnaming={}\n",
                 strength_code(self.strength), self.default_pim, self.keyfile_kib, self.shred_default, self.naming.code()));
+        }
+        if !self.encryption_needs_pw {
+            s.push_str("encryption_needs_settings_pw=false\n");
         }
         if !self.wipe_needs_pw {
             s.push_str("wipe_needs_settings_pw=false\n");
@@ -475,6 +487,10 @@ impl Settings {
         for (k, v) in rows {
             s += &format!("{k} = {v}\n");
         }
+        // Keep the canonical TOML (and thus the guard digest) identical for older, locked profiles.
+        if !self.encryption_needs_pw {
+            s += "encryption_needs_settings_pw = false\n";
+        }
         if let Some(a) = &self.auth {
             s += &a.to_toml();
             s += "auth_guard = 1\n";
@@ -540,6 +556,7 @@ impl Settings {
                     true
                 }
                 "protect_encryption" => put(&mut s.protect_encryption, bv),
+                "encryption_needs_settings_pw" => put(&mut s.encryption_needs_pw, bv),
                 "strength" => put(&mut s.strength, strength_parse(sv)),
                 "default_pim" => put(&mut s.default_pim, nv.filter(|n| *n <= crate::format::MAX_PIM)),
                 "keyfile_kib" => put(&mut s.keyfile_kib, nv.filter(|n| (1..=crate::keyfile::KF_MAX_KIB).contains(n))),
@@ -629,11 +646,16 @@ impl Settings {
         let mut text = disk.to_toml();
         for (k, v) in &mine {
             let changed = before.iter().find(|(bk, _)| bk == k).map(|(_, bv)| bv) != Some(v);
-            if changed && !k.starts_with("auth_") {
+            if changed && !k.starts_with("auth_") && k != "encryption_needs_settings_pw" {
                 text = set_row(&text, k, v);
             }
         }
         let mut merged = Settings::from_toml(&text);
+        // A return to the locked default removes its row. Do not overwrite another
+        // window's policy when this window only edited a preference.
+        if self.encryption_needs_pw != base.encryption_needs_pw {
+            merged.encryption_needs_pw = self.encryption_needs_pw;
+        }
         // Merge only authenticated protected values, even when the user has unlocked this window.
         merged.auth = if self.auth != base.auth { self.auth.clone() } else { disk.auth };
         merged.tampered = self.tampered || disk.tampered;

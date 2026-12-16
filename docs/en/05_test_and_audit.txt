@@ -1,3 +1,22 @@
+SHIELD 3.4.5 tests and checks
+==============================
+2026-12-17 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64
+
+cargo test --no-fail-fast --workspace --release --locked
+  Windows 419 passed, 0 failed, 5 ignored by default
+  Linux   419 passed, 0 failed, 2 ignored by default
+Clippy reported no warnings on either platform. All 47 Nautilus checks passed. Extra checks follow.
+
+- Ran the optional Windows DWM test separately. Two protection cycles on a hidden test window left
+  the second window hidden and its display affinity unchanged.
+- A separate eframe program on NVIDIA OpenGL toggled capture protection four times. The main HWND
+  switched between affinity 17 and 0. Both NVOpenGLPbuffer windows stayed hidden. The event window
+  retained its original bounds and extended styles. This measures window state on one driver setup.
+- A temporary profile passed from the 3.4.4 library to 3.4.5 with the lock enabled. The opt-out
+  persisted across reloads. After re-locking, 3.4.4 could read the updated values.
+- Unauthenticated policy changes, stale writes after re-lock, replay of an old opt-out profile and
+  changes to unrelated security settings were rejected. Reset and password removal were also tested.
+
 SHIELD 3.4.4 tests and checks
 ==============================
 2026-12-16 · Windows x64 MSVC / Ubuntu 24.04 x86_64 on WSL 1

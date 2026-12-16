@@ -117,6 +117,11 @@ fn security(ui: &mut egui::Ui, sh: &mut Shell) {
             warn(ui, error);
         } else {
             sh.auth.view(ui, &mut sh.set, &mut sh.unlocked, allow);
+            let can_change = sh.set.auth.is_some() && sh.unlocked.is_some() && !sh.auth.busy() && !sh.set.tampered;
+            ui.separator();
+            ui.add_enabled(can_change, egui::Checkbox::new(&mut sh.set.encryption_needs_pw, t("set.enc_lock")))
+                .on_disabled_hover_text(t("set.enc_locked"));
+            hint(ui, t("set.enc_lock_hint"));
         }
     });
     let locked = sh.unlocked.is_none();
@@ -230,9 +235,6 @@ fn security_protected(ui: &mut egui::Ui, s: &mut Settings) {
         hint(ui, t("set.recent_hint"));
         ui.checkbox(&mut s.strict_motw, t("set.strict_motw"));
         hint(ui, t("set.motw_hint"));
-    });
-    section(ui, t("set.cat_encryption"), |ui| {
-        hint(ui, t("set.enc_lock_hint"));
     });
     section(ui, t("set.wipe_section"), |ui| {
         ui.checkbox(&mut s.wipe_needs_pw, t("set.wipe_pw"));

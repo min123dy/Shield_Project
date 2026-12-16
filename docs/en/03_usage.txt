@@ -1,10 +1,10 @@
-SHIELD 3.4.4 - Usage and safety notes
+SHIELD 3.4.5 - Usage and safety notes
 ====================================
 
 This file opens again from "Shield user guide" in the Start menu and as "usage.txt" in the install folder
 (Linux: /usr/share/doc/shield). The 'Guide' tab of both windows has the essentials. 한국어: docs\03_사용_방법.txt
 
-Quick start for 3.4.4
+Quick start for 3.4.5
 ---------------------
 - Choose a length and character classes in the generator. Reveal and save the password separately.
   In an interactive terminal run shield generate --length 32 --sets ulds
@@ -21,13 +21,13 @@ Quick start for 3.4.4
 
 0. Installing and upgrading
 ---------------------------
-- Open Shield_v3.4.4_x64.msi and select Just me (normally %LOCALAPPDATA%\Programs\Shield and user PATH)
+- Open Shield_v3.4.5_x64.msi and select Just me (normally %LOCALAPPDATA%\Programs\Shield and user PATH)
   or Everyone (Program Files and system PATH, requires administrator approval). Choose Everyone to upgrade
   older MSIs through 3.4.1. Uninstall before changing scope. Read the notice, tick the box and click Install.
   Use a new terminal for the shield command.
-- Linux: sudo apt install ./shield_v3.4.4_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
-  Without installing: chmod +x Shield_v3.4.4_x86_64.AppImage and run it, or the console-only
-  shield-console_v3.4.4_linux_x64.
+- Linux: sudo apt install ./shield_v3.4.5_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
+  Without installing: chmod +x Shield_v3.4.5_x86_64.AppImage and run it, or the console-only
+  shield-console_v3.4.5_linux_x64.
 - 3.0 uses the 2.x file format and opens 2.x containers. The 1.x format is not opened.
 - Verify downloads first: gpg --verify <file>.sig <file>, or with an installed Shield
   shield verify <file> <file>.sig --key <key.asc>. Compare the key fingerprint with the one the developer
@@ -176,20 +176,27 @@ Selected extraction checks the full payload before writing files.
 12. Settings
 ------------
 Categories: General / Security / Encryption / File manager / Updates. Changes apply at once and are saved atomically.
-- Settings password (top of Security): create one (8+ characters) to change security settings; afterwards unlock it
+- Settings password (top of Security): create one to change security settings; afterwards unlock it
   first. While locked, security items are greyed out; auto-lock locks again. Wrong passwords wait 1 s, doubling up to
   30 s. Only an Argon2id verifier is stored, never the password.
-  The create / change button is always available: unusable passwords (under 8 characters, confirmation differs,
+  The create / change button is always available: unusable passwords (empty, confirmation differs,
   too long) are refused with the reason shown; usable but weak ones (under 13 characters, common words, sequences
   ...) get the same "Weak password" confirmation as encryption.
-- Protected items: screen capture protection, mouse entropy, entropy sources, command-line password arguments, default
-  passes, update mode, auto-lock time, lock on minimize and lock on focus loss, password [Show], clipboard clearing,
+- Protected items: screen capture protection, mouse entropy, entropy sources, command-line password arguments, the
+  encryption lock preference, update mode, auto-lock time, lock on minimize and lock on focus loss, password [Show], clipboard clearing,
   strict mode. Removing the settings password returns the protected items to their defaults (only the defaults are
   kept without a password).
-- Create or unlock a settings password in Settings > Security, then return to Settings > Encryption.
-  Compression, default PIM, key file size, source removal, overwrite passes and output naming all require
-  an unlocked profile. A general reset while locked preserves them. Old defaults saved without a settings
-  password are reset. Keep the original PIM for recovery and enter it per operation as needed.
+- Encryption defaults start locked. Open Settings > Security and create or unlock the settings password.
+  Clear [Require the settings password to edit encryption defaults] to change compression, default PIM,
+  new key file size, source removal, overwrite passes and output naming without unlocking each time.
+  The choice also applies in File Manager. Anyone using this profile can change these six defaults while
+  the option is off. Other security settings stay locked. Source deletion still requires confirmation.
+  To lock them again, unlock Security and tick the checkbox. Your current defaults are preserved.
+  Removing the settings password restores the lock and resets protected preferences to their defaults.
+  Keep the PIM and key files used for existing containers. If returning to 3.4.4, turn the lock back on
+  first so that the older program can verify your settings.
+- On Windows only the application's own viewport gets capture and title bar changes. Graphics helper
+  windows retain their visibility and capture attributes.
 - A separate per-profile record in Shield-Guards detects a changed or rolled-back settings and key pair.
   Use the original settings password to recover safe defaults. Review PIM and the other defaults afterwards.
   Keep the actual PIM and key files for existing containers. A settings password cannot open a container.

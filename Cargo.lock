@@ -4103,7 +4103,7 @@ dependencies = [
 
 [[package]]
 name = "shield-cli"
-version = "3.4.4"
+version = "3.4.5"
 dependencies = [
  "crossterm",
  "ctrlc",
@@ -4117,7 +4117,7 @@ dependencies = [
 
 [[package]]
 name = "shield-core"
-version = "3.4.4"
+version = "3.4.5"
 dependencies = [
  "ab_glyph",
  "argon2",
@@ -4147,10 +4147,11 @@ dependencies = [
 
 [[package]]
 name = "shield-gui"
-version = "3.4.4"
+version = "3.4.5"
 dependencies = [
  "ab_glyph",
  "eframe",
+ "raw-window-handle 0.6.2",
  "rfd",
  "sha3",
  "shield-core",
@@ -4161,7 +4162,7 @@ dependencies = [
 
 [[package]]
 name = "shield-platform"
-version = "3.4.4"
+version = "3.4.5"
 dependencies = [
  "dirs",
  "libc",
@@ -4173,7 +4174,7 @@ dependencies = [
 
 [[package]]
 name = "shield-sdk"
-version = "3.4.4"
+version = "3.4.5"
 dependencies = [
  "shield-core",
 ]

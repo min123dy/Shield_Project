@@ -323,7 +323,7 @@ fn switching_secure_delete_off_by_editing_the_file_is_noticed() {
 }
 
 #[test]
-fn mandatory_encryption_lock_covers_defaults_and_rejects_unauthorized_reset() {
+fn default_encryption_lock_covers_defaults_and_rejects_unauthorized_reset() {
     let (p, _) = protected_file();
     let mut s = Settings::load_from(&p);
     s.default_pim = 8;
@@ -434,5 +434,78 @@ fn legacy_unlocked_policy_is_read_only_and_migrates_on_save() {
     let changed = changed.save_merged(&loaded, &p, Some(&u)).unwrap();
     assert!(changed.protect_encryption && changed.default_pim == 26);
     assert_eq!(Settings::load_from(&p), changed);
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn encryption_opt_out_is_authenticated_and_limited_to_six_defaults() {
+    let (p, original) = protected_file();
+    // The default adds no row to the 3.4.4 guard digest or MAC.
+    assert!(!original.contains("encryption_needs_settings_pw"));
+    let base = Settings::load_from(&p);
+    assert!(base.encryption_needs_pw && !base.tampered);
+    let mut opt = base.clone();
+    opt.encryption_needs_pw = false;
+    assert!(opt.save_merged(&base, &p, None).is_err());
+    let u = unlock(&base, b"owner settings password").unwrap();
+    let opted = opt.save_merged(&base, &p, Some(&u)).unwrap();
+    let mut user = Settings::load_from(&p);
+    assert_eq!(user, opted);
+    assert!(user.encryption_editable_without_unlock());
+    user.strength = crate::compress::Strength::Fast;
+    user.default_pim = 22;
+    user.keyfile_kib = 41;
+    user.shred_default = true;
+    user.shred_passes = crate::wipe::Passes::Three;
+    user.naming = crate::settings::Naming::Replace;
+    let saved = user.save_merged(&opted, &p, None).unwrap();
+    assert!(saved.same_encryption_as(&user) && saved.protect_encryption && saved.lock_on_focus_loss);
+    assert_eq!(saved, Settings::load_from(&p));
+    for i in 0..7 {
+        let mut forbidden = saved.clone();
+        match i {
+            0 => forbidden.encryption_needs_pw = true,
+            1 => forbidden.capture_protect = false,
+            2 => forbidden.wipe_needs_pw = false,
+            3 => forbidden.allow_arg_secrets = true,
+            4 => forbidden.protect_encryption = false,
+            5 => forbidden.auth = None,
+            _ => forbidden.update = UpdateMode::Auto,
+        }
+        forbidden.default_pim += 1;
+        assert!(forbidden.save_merged(&saved, &p, None).is_err(), "field {i}");
+    }
+    let mut owner = saved.clone();
+    owner.encryption_needs_pw = true;
+    let locked = owner.save_merged(&saved, &p, Some(&u)).unwrap();
+    assert!(locked.encryption_needs_pw && locked.same_encryption_as(&saved));
+    assert_eq!(Settings::load_from(&p), locked);
+    let mut stale = saved.clone();
+    stale.default_pim = 31;
+    assert!(stale.save_merged(&saved, &p, None).is_err());
+    // Replaying the opt-out file after the owner re-locked must not reopen the defaults.
+    saved.write_file(&p).unwrap();
+    let invalid = Settings::load_from(&p);
+    assert!(invalid.tampered && invalid.encryption_needs_pw && !invalid.encryption_editable_without_unlock());
+    std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn editing_lock_row_cannot_opt_out_with_or_without_a_password() {
+    let p = file();
+    let mut s = Settings { encryption_needs_pw: false, ..Settings::default() };
+    assert!(s.save_to(&p).is_err());
+    s.write_file(&p).unwrap();
+    let reset = Settings::load_from(&p);
+    assert!(reset.encryption_needs_pw && reset.tampered);
+    s.encryption_needs_pw = true;
+    let u = set_password(&mut s, b"test settings", None).unwrap();
+    s.save_to_with(&p, Some(&u)).unwrap();
+    let mut fake = Settings::load_from(&p);
+    fake.encryption_needs_pw = false;
+    assert_ne!(s.mac_text(), fake.mac_text());
+    fake.write_file(&p).unwrap();
+    let guarded = Settings::load_from(&p);
+    assert!(guarded.tampered && guarded.encryption_needs_pw && !guarded.encryption_editable_without_unlock());
     std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
 }

@@ -42,6 +42,7 @@ pub struct Shell {
     gate_wait: Option<u8>,
     /// Window position tracking (3.0.0 §2-B).
     pub tracker: crate::window::Tracker,
+    window: Option<isize>,
     applied: Option<Settings>,
     /// What this process last read from or wrote to the settings file (the merge base, §3).
     saved: Settings,
@@ -97,6 +98,7 @@ impl Shell {
             unlocked: None,
             auth: Default::default(),
             about_note: String::new(),
+            window: None,
             applied: None,
             theme_check: Instant::now(),
             was_minimized: false,
@@ -126,7 +128,8 @@ impl Shell {
     }
 
     pub fn encryption_locked(&self) -> bool {
-        self.unlocked.is_none() || self.set.auth.is_none() || self.set.data_error.is_some() || self.auth.busy()
+        self.set.auth.is_none() || self.set.data_error.is_some() || self.auth.busy()
+            || (self.unlocked.is_none() && !self.set.encryption_editable_without_unlock())
     }
 
     pub fn reset_preferences(&mut self, category: Option<Category>) {
@@ -143,6 +146,9 @@ impl Shell {
             next.tampered = self.set.tampered;
             next.data_error.clone_from(&self.set.data_error);
             next.copy_protected_from(&self.set.file_view());
+            if matches!(category, None | Some(Category::Encryption)) && !self.encryption_locked() {
+                next.reset(Category::Encryption);
+            }
         } else {
             next.auth.clone_from(&self.set.auth);
         }
@@ -175,7 +181,20 @@ impl Shell {
         crate::entropy::set_mouse_enabled(self.set.mouse_entropy);
     }
 
-    /// Applies changed settings to this process right away (all windows of it).
+    #[cfg(windows)]
+    pub fn bind_viewport(&mut self, window: Option<isize>) {
+        if self.window != window {
+            self.window = window;
+            self.applied = None;
+            // Retry a previous failure when eframe supplies a new HWND.
+            if window.is_some() && self.set.off_reason(EnvKey::CaptureProtect).is_some() {
+                self.set.unsuppress(EnvKey::CaptureProtect);
+                self.set.capture_protect = true;
+            }
+        }
+    }
+
+    /// Apply changed settings to this viewport right away.
     fn apply_settings(&mut self, ctx: &egui::Context) {
         let changed = self.applied.as_ref() != Some(&self.set);
         let follow_system = self.set.theme == crate::settings::ThemePref::System && self.theme_check.elapsed() > Duration::from_secs(3);
@@ -183,7 +202,12 @@ impl Shell {
             return;
         }
         self.theme_check = Instant::now();
+        let previous_dark = crate::theme::is_dark();
         crate::theme::apply(ctx, &self.set);
+        let dark = crate::theme::is_dark();
+        if self.applied.is_none() || previous_dark != dark {
+            crate::capture::dark_title_bar(self.window, dark);
+        }
         if !changed {
             return;
         }
@@ -199,7 +223,7 @@ impl Shell {
             if !first {
                 self.set.unsuppress(EnvKey::CaptureProtect);
             }
-            let r = crate::capture::apply(self.set.capture_protect);
+            let r = crate::capture::apply(self.window, self.set.capture_protect);
             match &r {
                 Err(x) => {
                     self.set.suppress(EnvKey::CaptureProtect, x.clone());
@@ -222,7 +246,6 @@ impl Shell {
         if crate::buildinfo::repo_url().is_none() {
             self.set.suppress(EnvKey::Update, t("upd.no_repo"));
         }
-        crate::capture::dark_title_bar(crate::theme::is_dark());
         self.applied = Some(self.set.clone());
     }
 
@@ -476,11 +499,16 @@ mod link_tests {
             let mut rest = t.as_str();
             while let Some(i) = rest.find("\nimpl eframe::App for ") {
                 rest = &rest[i + 1..];
-                let mut body = method(rest, "update");
-                // `update` may hand the whole frame to `ui_frame` (kept testable without eframe)
-                if body.lines().skip(1).map(str::trim).filter(|l| !l.is_empty()).eq(["self.ui_frame(ctx);"]) {
-                    body = method(&t, "ui_frame");
-                }
+                // Both native entry points must bind only their own HWND before
+                // delegating. Inspect the entire delegated frame for link removal.
+                let entry = method(rest, "update");
+                let calls: Vec<_> = entry.lines().skip(1).map(str::trim).filter(|l| !l.is_empty()).collect();
+                assert_eq!(calls, [
+                    "#[cfg(windows)]",
+                    "self.sh.bind_viewport(crate::capture::viewport(_frame));",
+                    "self.ui_frame(ctx);",
+                ], "{name}: native frame must bind the viewport and delegate directly");
+                let body = method(&t, "ui_frame");
                 assert!(!body.contains("return"), "{name}: the frame returns early");
                 assert!(body.trim_end().ends_with("crate::shell::end_frame(ctx);"), "{name}: the frame must end with end_frame");
                 apps += 1;

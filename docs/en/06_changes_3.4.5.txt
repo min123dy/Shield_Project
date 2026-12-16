@@ -1,0 +1,16 @@
+SHIELD 3.4.5 changes
+
+Windows capture protection
+- Both the encryption window and File Manager target their own native viewport when applying capture
+  protection and title bar effects. Toggling protection leaves graphics and event helper windows alone.
+- Missing handles report a capture failure without applying the setting to other windows.
+
+Encryption defaults
+- New and existing profiles start locked. Create or unlock your settings password under Settings > Security,
+  then clear [Require the settings password to edit encryption defaults] to allow edits after relocking.
+- Anyone using the profile can then edit compression, default PIM, key file size, source removal,
+  overwrite passes and output naming. Deletion confirmations and other security settings still apply.
+- Re-enabling the lock keeps the current values. Removing the password restores protected defaults and
+  enables the lock again. Re-enable the lock before returning to an older version.
+
+Container formats and SDK ABI are unchanged. A per-user installation of 3.4.4 can use Check for updates.

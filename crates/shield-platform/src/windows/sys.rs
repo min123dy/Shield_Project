@@ -69,15 +69,14 @@ pub fn system_dark() -> bool {
     r == 0 && data == 0
 }
 
-/// Dark or light title bar for every window of this process.
-pub fn dark_title_bar(dark: bool) {
+/// Dark or light title bar for the specified Shield viewport only.
+pub fn dark_title_bar(window: Option<isize>, dark: bool) {
     use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+    let Some(h) = super::shell::viewport(window) else { return };
     let v: i32 = dark as i32;
-    for h in super::shell::own_windows() {
-        unsafe {
-            if DwmSetWindowAttribute(h, 20, &v as *const i32 as _, 4) != 0 {
-                DwmSetWindowAttribute(h, 19, &v as *const i32 as _, 4);
-            }
+    unsafe {
+        if DwmSetWindowAttribute(h, 20, &v as *const i32 as _, 4) != 0 {
+            DwmSetWindowAttribute(h, 19, &v as *const i32 as _, 4);
         }
     }
 }

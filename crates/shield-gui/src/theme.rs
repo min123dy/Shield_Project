@@ -71,7 +71,7 @@ pub fn wants_dark(p: ThemePref) -> bool {
 /// (to follow the Windows theme when set to System).
 pub fn apply(ctx: &egui::Context, s: &Settings) {
     let dark = wants_dark(s.theme);
-    let changed = DARK_ON.swap(dark, Ordering::Relaxed) != dark;
+    DARK_ON.store(dark, Ordering::Relaxed);
     ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
     let mut st = (*ctx.style()).clone();
     st.spacing.item_spacing = vec2(8.0, 6.0);
@@ -89,9 +89,6 @@ pub fn apply(ctx: &egui::Context, s: &Settings) {
     let z = s.ui_scale as f32 / 100.0;
     if (ctx.zoom_factor() - z).abs() > 0.001 {
         ctx.set_zoom_factor(z);
-    }
-    if changed {
-        crate::capture::dark_title_bar(dark);
     }
 }
 

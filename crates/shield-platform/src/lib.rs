@@ -46,7 +46,7 @@ pub trait Platform: Send + Sync {
     fn snapshot_warning(&self, path: &Path) -> SnapshotInfo;
     /// Core dumps off, memory locking set up, debugger attach restricted (best effort).
     fn secure_memory_init(&self) -> HardenReport;
-    /// Screen capture protection for `window` (raw handle) or, with None, every window of this process.
+    /// Screen capture protection for one native viewport. Missing handles never target other windows.
     fn set_capture_protection(&self, window: Option<isize>, on: bool) -> PResult<CaptureState>;
     /// Owner-only access (Windows protected DACL; Unix 0600 for files, 0700 for folders).
     fn restrict_file_permissions(&self, path: &Path) -> PResult<()>;

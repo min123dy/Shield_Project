@@ -244,3 +244,27 @@ fn encryption_preferences_are_locked_before_password_setup_and_after_relock() {
     assert_eq!(app.sh.set.default_pim, 25);
     assert_eq!(app.sh.set.shred_passes, crate::wipe::Passes::Three);
 }
+
+#[test]
+fn opting_out_allows_only_encryption_reset_while_security_is_locked() {
+    let mut app = EncApp::new(Settings::default(), Start::Settings);
+    let s = &mut app.sh.set;
+    crate::settings_auth::set_password(s, b"owner", None).unwrap();
+    s.encryption_needs_pw = false;
+    s.default_pim = 25;
+    s.allow_reveal = false;
+    assert!(!app.sh.encryption_locked());
+    app.sh.set_cat = Category::Security;
+    draw(&mut app, 2);
+    app.sh.set_cat = Category::Encryption;
+    draw(&mut app, 2);
+    app.sh.reset_preferences(Some(Category::Encryption));
+    assert_eq!(app.sh.set.default_pim, Settings::default().default_pim);
+    assert!(!app.sh.set.allow_reveal && !app.sh.encryption_locked());
+    app.sh.set.default_pim = 29;
+    app.sh.reset_preferences(None);
+    assert_eq!(app.sh.set.default_pim, Settings::default().default_pim);
+    assert!(!app.sh.set.encryption_needs_pw && !app.sh.set.allow_reveal);
+    app.sh.set.tampered = true;
+    assert!(app.sh.encryption_locked());
+}

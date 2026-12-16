@@ -1,4 +1,4 @@
-# Shield SDK 3.4.4
+# Shield SDK 3.4.5
 
 [한국어](#한국어) · [English](#english) · [C ABI](#c-abi)
 

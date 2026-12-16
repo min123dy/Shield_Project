@@ -352,3 +352,48 @@ fn second_stage_arguments_are_checked() {
     }
     let _ = sfs::remove_dir_all(root);
 }
+#[test]
+fn capture_never_falls_back_to_all_process_windows() {
+    for target in [None, Some(0), Some(-1)] {
+        assert!(shell::capture(target, true).is_err());
+        assert!(shell::capture(target, false).is_err());
+    }
+}
+
+#[test]
+#[ignore = "requires a Windows desktop with DWM"]
+fn capture_toggle_leaves_hidden_graphics_helper_alone() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetWindowDisplayAffinity, IsWindowVisible,
+        SetWindowDisplayAffinity, WS_OVERLAPPEDWINDOW,
+    };
+    struct Window(isize);
+    impl Drop for Window {
+        fn drop(&mut self) {
+            unsafe { DestroyWindow(self.0) };
+        }
+    }
+    fn hidden(title: &str) -> Window {
+        let h = unsafe {
+            CreateWindowExW(0, fs::wstr("STATIC").as_ptr(), fs::wstr(title).as_ptr(), WS_OVERLAPPEDWINDOW,
+                0, 0, 150, 90, 0, 0, 0, std::ptr::null())
+        };
+        assert_ne!(h, 0);
+        Window(h)
+    }
+    let main = hidden("Shield");
+    let helper = hidden("dummy window");
+    // A distinct marker detects affinity changes even if the helper remains hidden.
+    assert_ne!(unsafe { SetWindowDisplayAffinity(helper.0, shell::WDA_MONITOR) }, 0);
+    for on in [true, false, true, false] {
+        let state = shell::capture(Some(main.0), on).unwrap();
+        assert_eq!(state == crate::CaptureState::Off, !on);
+        sys_impl::dark_title_bar(Some(main.0), on);
+        let mut affinity = 0;
+        assert_ne!(unsafe { GetWindowDisplayAffinity(helper.0, &mut affinity) }, 0);
+        assert_eq!(affinity, shell::WDA_MONITOR);
+        assert_eq!(unsafe { IsWindowVisible(helper.0) }, 0);
+        assert_ne!(unsafe { GetWindowDisplayAffinity(main.0, &mut affinity) }, 0);
+        assert_eq!(affinity != shell::WDA_NONE, on);
+    }
+}

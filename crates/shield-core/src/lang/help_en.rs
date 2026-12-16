@@ -138,7 +138,7 @@ pub const ALGO_ROWS: Rows = &[
     ("Randomness", "The OS CSPRNG is always the base (failure stops the task) \u{00B7} timers, jitter, system statistics, mouse etc. are only mixed into a SHA3-512 pool \u{00B7} SHAKE256 output"),
     ("Temporary data", "SecTemp: blocks encrypted under a new key per task (index and counter authenticated), deleted afterwards"),
     ("Concurrent use", "Inter-process lock per container (Windows LockFileEx, Linux flock): writing exclusive, reading shared"),
-    ("Settings protection", "Set or unlock the settings password in Settings > Security before changing encryption defaults. A separate profile record helps detect replacement."),
+    ("Settings protection", "Encryption defaults start locked. Create or unlock your settings password in Settings > Security to choose whether to keep them locked. A separate profile record helps detect replacement."),
     ("Update signatures", "OpenPGP detached signatures (rPGP) \u{00B7} built-in public key \u{00B7} SHA-256 from a signed manifest \u{00B7} HTTPS (rustls)"),
 ];
 

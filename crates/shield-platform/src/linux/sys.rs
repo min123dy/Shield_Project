@@ -87,7 +87,7 @@ pub fn system_dark() -> bool {
 }
 
 /// Title bars belong to the window manager on Linux.
-pub fn dark_title_bar(_dark: bool) {}
+pub fn dark_title_bar(_window: Option<isize>, _dark: bool) {}
 
 pub fn local_time(secs: i64) -> Option<Civil> {
     // the type comes from localtime_r (time_t; i64 on every supported target, musl included)

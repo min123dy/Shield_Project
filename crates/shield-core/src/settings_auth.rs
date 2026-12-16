@@ -315,8 +315,16 @@ pub fn authorize(s: &Settings, p: &Path, u: Option<&Unlocked>) -> Result<(), Str
     if disk.tampered && disk.auth.is_some() {
         return Err(coded(C_NEED_PW, "set.guard_failed"));
     }
-    // The legacy flag controls MAC encoding only. Even an old profile with it off
-    // and a fresh profile without a password must keep all six defaults unchanged.
+    // Decide from the verified file under the writer lock, never from a proposed
+    // policy or a stale window. Only the six encryption defaults may vary.
+    if disk.encryption_editable_without_unlock() {
+        let mut allowed = disk.clone();
+        allowed.copy_encryption_from(s);
+        if s.auth == disk.auth && allowed.mac_text() == s.mac_text() {
+            return Ok(());
+        }
+        return Err(coded(C_NEED_PW, "set.pw_needed"));
+    }
     let mut safe = Settings::default();
     safe.auth.clone_from(&disk.auth);
     safe.protect_encryption = disk.protect_encryption;

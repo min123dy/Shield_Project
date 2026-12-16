@@ -1,3 +1,19 @@
+SHIELD 3.4.5 security review · 2026-12-17
+==========================================
+- Capture and title bar settings now require an explicit eframe top-level HWND in the current
+  process. Missing handles report failure. Turning protection off permits recording of the window.
+  See https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity
+- Encryption defaults start locked. Changing the policy requires the settings password. Anyone
+  using the same profile can edit the six defaults when opted out, including PIM and the source
+  removal preference. Keep the lock enabled on shared accounts. Deletion still requires confirmation.
+- The legacy protect_encryption field controls only MAC encoding. The new encryption_needs_settings_pw
+  row is included in canonical TOML and the MAC only for an opt-out, preserving old guard digests.
+  All six defaults remain authenticated and the profile guard still detects replacement.
+- The writer checks the latest verified policy under the file lock. Control of all state belonging
+  to the same user remains outside this protection. Re-enable the lock before running 3.4.4 again.
+- RustSec 6ec1da0 reported four advisories and five maintenance warnings covered by existing
+  exceptions. No exceptions were added. Both cargo audit and cargo deny passed project policy.
+
 SHIELD 3.4.4 security review · 2026-12-16
 =========================================
 - Per-user 3.4.2 and 3.4.3 showed a release link when the all-user helper was unavailable. Version checks
