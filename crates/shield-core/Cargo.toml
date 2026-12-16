@@ -28,7 +28,7 @@ unicode-normalization = "0.1"
 unicode-segmentation = "1"
 dirs = "6"
 # OpenPGP (signature verification only; see src/sigverify.rs)
-pgp = { version = "0.21", default-features = false }
+pgp = { version = "0.22", default-features = false }
 bp256 = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic", "std"] }
 bp384 = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic", "std"] }
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm", "std"] }
