@@ -1,4 +1,4 @@
-# Shield 3.4.2
+# Shield 3.4.3
 
 [한국어](#한국어) · [English](#english) · [GitHub Releases](https://github.com/min123dy/Shield_Project/releases/latest)
 
@@ -14,6 +14,12 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 > 사용자 ID·백업 공개키는 빌드나 서명 검증의 필수 조건이 아닙니다. 주 키에 서명 권한이 있으면 주 키로 직접 서명할
 > 수 있습니다. 전용 서명 부키와 오프라인 백업 키는 보안 운영을 위한 권장 사항입니다. 서명된 태그 릴리스에는
 > 내장 공개키와 일치하는 서명 가능한 비밀키가 여전히 필요합니다. 자세한 내용은 `docs/07_서명키_교체.txt`를 참고하세요.
+
+### 3.4.3에서 달라진 점
+
+- 여러 파일이나 폴더를 선택하면 **파일 하나로 묶기**가 기본으로 선택됩니다. 탐색기에서 열어도 추가 질문 없이 목록을 편집할 수 있습니다.
+- 3.4.2 이하의 묶기 설정은 한 번 초기화됩니다. 항목별 파일을 원하면 목록 아래에서 **각각 따로**를 선택하세요. 이후에는 선택한 방식을 기억합니다.
+- [3.4.3 변경 기록](docs/06_3.4.3_수정_기록.txt) · [테스트 기록](docs/05_테스트_및_점검_기록.txt)
 
 ### 3.4.2에서 달라진 점
 
@@ -46,12 +52,12 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 
 | 용도 | 다운로드 |
 | --- | --- |
-| Windows x64 앱 | [MSI](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/Shield_v3.4.2_x64.msi) |
-| Linux x86_64 앱 | [DEB](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/shield_v3.4.2_amd64.deb) · [AppImage](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/Shield_v3.4.2_x86_64.AppImage) |
-| Windows SDK | [DLL과 import library](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/Shield_SDK_v3.4.2_windows_x64.zip) |
-| Linux SDK | [공유 라이브러리](https://github.com/min123dy/Shield_Project/releases/download/v3.4.2/Shield_SDK_v3.4.2_linux_x86_64.tar.gz) · glibc 2.39 이상 |
+| Windows x64 앱 | [MSI](https://github.com/min123dy/Shield_Project/releases/download/v3.4.3/Shield_v3.4.3_x64.msi) |
+| Linux x86_64 앱 | [DEB](https://github.com/min123dy/Shield_Project/releases/download/v3.4.3/shield_v3.4.3_amd64.deb) · [AppImage](https://github.com/min123dy/Shield_Project/releases/download/v3.4.3/Shield_v3.4.3_x86_64.AppImage) |
+| Windows SDK | [DLL과 import library](https://github.com/min123dy/Shield_Project/releases/download/v3.4.3/Shield_SDK_v3.4.3_windows_x64.zip) |
+| Linux SDK | [공유 라이브러리](https://github.com/min123dy/Shield_Project/releases/download/v3.4.3/Shield_SDK_v3.4.3_linux_x86_64.tar.gz) · glibc 2.39 이상 |
 
-설치하거나 압축을 풀기 전에 [릴리스](https://github.com/min123dy/Shield_Project/releases/tag/v3.4.2)에서 같은 이름의 `.sig` 파일을 받아 신뢰한 공개키로 검증하세요.
+설치하거나 압축을 풀기 전에 [릴리스](https://github.com/min123dy/Shield_Project/releases/tag/v3.4.3)에서 같은 이름의 `.sig` 파일을 받아 신뢰한 공개키로 검증하세요.
 
 ### 3.3.0에서 업데이트하기
 
@@ -65,9 +71,9 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 | 3.0.0에서 3.1.0 서명 거부 | 기존 프로그램에 새 서명 부키가 없습니다. 신뢰할 수 있는 경로로 공개키 지문을 대조하고 서명된 설치 파일을 직접 검증한 뒤 한 번 수동 설치하세요. |
 | 다운로드 버튼이 없음 | 현재 설치 형태와 아키텍처에 맞는 패키지, 서명, v2 매니페스트가 모두 있는지 확인하세요. |
 
-이 저장소의 소스 버전과 최신 공개 릴리스 버전은 다를 수 있습니다. 아래 파일명은 3.4.2 빌드 예시입니다.
+이 저장소의 소스 버전과 최신 공개 릴리스 버전은 다를 수 있습니다. 아래 파일명은 3.4.3 빌드 예시입니다.
 실제 배포 파일은 [릴리스 목록](https://github.com/min123dy/Shield_Project/releases)에서 확인하세요.
-자세한 내용은 [수정 기록](docs/06_3.4.2_수정_기록.txt)과 [보안 점검](docs/09_보안_분석_보고서.txt)에 있습니다.
+자세한 내용은 [수정 기록](docs/06_3.4.3_수정_기록.txt)과 [보안 점검](docs/09_보안_분석_보고서.txt)에 있습니다.
 
 ### 3.1.0 최종에서 바뀐 것
 
@@ -81,7 +87,7 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 
 ### 3.0의 새 기능
 
-- **여러 항목 암호화**: 탐색기·파일 관리자에서 여러 개를 골라 하나로 묶거나 항목마다 따로 만듭니다. 목록을 고칠 수 있습니다.
+- **여러 항목 암호화**의 기본값은 **파일 하나로 묶기**입니다. 목록 아래에서 **각각 따로**로 바꾸면 다음 실행에도 선택이 유지됩니다.
 - **명령줄 프로그램** `shield`: encrypt, decrypt, list, add, remove, change-password, rekey, keyfile, verify, update,
   entropy, version. 비밀번호는 에코 없이 입력받고, 인자 비밀번호는 기본으로 꺼져 있습니다. GUI 의존성 없는 콘솔 전용 빌드도 있습니다.
 - **Linux 판**: deb, AppImage, musl 정적 콘솔. Nautilus·Nemo·Dolphin·Thunar 메뉴, FITRIM, LUKS·스냅숏 확인, XDG 경로.
@@ -108,9 +114,9 @@ Shield는 Windows와 Linux용 파일·폴더 암호화 프로그램입니다. �
 
 ### 설치
 
-- Windows: `Shield_v3.4.2_x64.msi` (창 프로그램 + PATH에 `shield`), 또는 `Shield_v3.4.2_x64_portable.exe`,
-  `shield-console_v3.4.2_windows_x64.exe`
-- Linux: `sudo apt install ./shield_v3.4.2_amd64.deb`, 또는 `Shield_v3.4.2_x86_64.AppImage`, `shield-console_v3.4.2_linux_x64`
+- Windows: `Shield_v3.4.3_x64.msi` (창 프로그램 + PATH에 `shield`), 또는 `Shield_v3.4.3_x64_portable.exe`,
+  `shield-console_v3.4.3_windows_x64.exe`
+- Linux: `sudo apt install ./shield_v3.4.3_amd64.deb`, 또는 `Shield_v3.4.3_x86_64.AppImage`, `shield-console_v3.4.3_linux_x64`
 - 받은 파일은 `.sig`로 검증하세요: `gpg --verify <파일>.sig <파일>` 또는 `shield verify <파일> <파일>.sig --key <공개키.asc>`
 
 ### 빠른 사용
@@ -186,6 +192,12 @@ files. There is a windowed program (`shield-gui`) and a command-line program (`s
 > operational hardening, not mandatory gates. A signed tag release still needs a signing-capable secret key matching
 > the embedded public key. See `docs/en/07_key_rotation.txt`.
 
+### What's new in 3.4.3
+
+- Multiple files and folders go into **One container** by default. Explorer opens the editable list directly.
+- The grouping choice resets once on upgrade from 3.4.2 or earlier. Select **One per item** below the list for separate outputs. Shield remembers your choice from then on.
+- [3.4.3 changes](docs/en/06_changes_3.4.3.txt) · [Test results](docs/en/05_test_and_audit.txt)
+
 ### What's new in 3.4.2
 
 - Set or unlock the settings password in **Settings → Security** to edit all six encryption defaults, including overwrite passes. This is required even on a fresh installation.
@@ -214,7 +226,7 @@ Opening a file detects its authenticated format automatically.
   Key slots and password guessing costs are unchanged. The composition has not been independently audited.
 - Selected extraction verifies the entire body first. See `format` and `cipher` in `shield list file.shd --json`.
 - Read the [audit scope and decision guide](docs/en/11_security_review.md).
-- Embed Shield through the [C ABI or Python wrapper](crates/shield-sdk/README.md). The [release](https://github.com/min123dy/Shield_Project/releases/tag/v3.4.2) includes a Windows x64 DLL and a Linux x86_64 shared library for glibc 2.39 or later. Verify the matching detached signature before extraction.
+- Embed Shield through the [C ABI or Python wrapper](crates/shield-sdk/README.md). The [release](https://github.com/min123dy/Shield_Project/releases/tag/v3.4.3) includes a Windows x64 DLL and a Linux x86_64 shared library for glibc 2.39 or later. Verify the matching detached signature before extraction.
 
 ### Updating from 3.3.0
 
@@ -228,8 +240,8 @@ Standalone consoles and portable Windows builds offer the release page.
 | 3.0.0 rejects the 3.1.0 signature | The old binary lacks the signing subkey. Check the public key fingerprint independently, verify a signed package and install it manually once. |
 | No download button | The release needs a matching installer, a v2 manifest and both signatures for the architecture and installation type. |
 
-The filenames below illustrate a 3.4.2 build. See [published releases](https://github.com/min123dy/Shield_Project/releases)
-for available downloads, [changes](docs/en/06_changes_3.4.2.txt) for migration and the
+The filenames below illustrate a 3.4.3 build. See [published releases](https://github.com/min123dy/Shield_Project/releases)
+for available downloads, [changes](docs/en/06_changes_3.4.3.txt) for migration and the
 [security report](docs/en/09_security_report.txt) for scope and limitations.
 
 ### Changed in 3.1.0 final
@@ -246,8 +258,8 @@ for available downloads, [changes](docs/en/06_changes_3.4.2.txt) for migration a
 
 ### New in 3.0
 
-- **Several items at once**: select several in Explorer or a Linux file manager and make one container or one per item;
-  the list can be edited.
+- **Several items at once** go into **One container** by default. Choose **One per item** below the list to create
+  separate containers. Shield remembers your choice.
 - **Command-line program** `shield`: encrypt, decrypt, list, add, remove, change-password, rekey, keyfile, verify,
   update, entropy, version. Passwords are read without echo; argument passwords are off by default. A console-only build
   without GUI dependencies exists too.
@@ -278,9 +290,9 @@ Keys are wiped after each task and the password is asked for every task. 3.0 ope
 
 ### Install
 
-- Windows: `Shield_v3.4.2_x64.msi` (windows + `shield` on PATH), or `Shield_v3.4.2_x64_portable.exe`,
-  `shield-console_v3.4.2_windows_x64.exe`
-- Linux: `sudo apt install ./shield_v3.4.2_amd64.deb`, or `Shield_v3.4.2_x86_64.AppImage`, `shield-console_v3.4.2_linux_x64`
+- Windows: `Shield_v3.4.3_x64.msi` (windows + `shield` on PATH), or `Shield_v3.4.3_x64_portable.exe`,
+  `shield-console_v3.4.3_windows_x64.exe`
+- Linux: `sudo apt install ./shield_v3.4.3_amd64.deb`, or `Shield_v3.4.3_x86_64.AppImage`, `shield-console_v3.4.3_linux_x64`
 - Verify downloads with the `.sig`: `gpg --verify <file>.sig <file>` or `shield verify <file> <file>.sig --key <key.asc>`
 
 ### Quick use

@@ -1,0 +1,9 @@
+SHIELD 3.4.3 changes
+
+- Multiple files and folders default to one container when added, dropped or opened from the file manager.
+- Explorer opens the editable list directly. You can still add or remove items and change how they are grouped.
+- Versions through 3.4.2 saved the old default even when no choice was made. The grouping preference resets to
+  "One container" once on upgrade. Choose "One per item" below the list to save separate outputs again.
+- Single-file jobs, recursive per-file mode, CLI --separate, deletion confirmations and settings password protection
+  are unchanged. Container formats v2 and v3 and SDK ABI 1 remain compatible.
+- Keep your existing Windows MSI installation scope. Select Everyone for upgrades from 3.4.1 or earlier.

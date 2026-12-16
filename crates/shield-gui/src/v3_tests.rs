@@ -92,14 +92,15 @@ fn completed_batch_items_keep_diagnostics_until_lock() {
 }
 
 #[test]
-fn explorer_multi_selection_asks_separately_or_bundled() {
+fn explorer_multi_selection_defaults_to_one_container_without_a_prompt() {
     let d = tmpdir();
     let (f1, f2) = (d.join("a.txt"), d.join("b.txt"));
     std::fs::write(&f1, b"1").unwrap();
     std::fs::write(&f2, b"2").unwrap();
-    let a = EncApp::new(Settings::default(), Start::Encrypt { items: vec![f1.clone(), f2.clone(), f1.clone()], dropped: 0 });
+    let mut a = EncApp::new(Settings::default(), Start::Encrypt { items: vec![f1.clone(), f2.clone(), f1.clone()], dropped: 0 });
+    draw(&mut a, 2);
     assert_eq!(a.items, vec![f1.clone(), f2.clone()], "duplicates are dropped");
-    assert_eq!(a.pending, Some(Pending::Multi(2)));
+    assert!(a.form_enabled() && a.sh.set.ui.bundle && !a.recursive);
     assert_eq!(a.tab, Tab::Encrypt);
     // one container named after the folder, next to the items
     assert_eq!(bundle_output(&a.items).unwrap(), d.join("Reports.shd"));
@@ -144,10 +145,8 @@ fn every_tab_and_settings_category_draws() {
         a.sh.set_cat = c;
         draw(&mut a, 2);
     }
-    // the shred confirmation and the multi question render too
+    // the shred confirmation renders too
     a.pending = Some(Pending::Shred(ShredAction::Encrypt, vec!["line".into()]));
-    draw(&mut a, 1);
-    a.pending = Some(Pending::Multi(3));
     draw(&mut a, 1);
 }
 

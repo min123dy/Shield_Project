@@ -47,8 +47,6 @@ pub enum Pending {
     WeakEncrypt(Vec<String>),
     WeakRekey(Vec<String>),
     Ads(String),
-    /// Several items from Explorer: separately or bundled?
-    Multi(usize),
     /// Before overwriting: what may survive (snapshots, flash storage), passes to use.
     Shred(ShredAction, Vec<String>),
 }
@@ -188,9 +186,6 @@ impl EncApp {
                 // review F: unusable items of the file manager selection are counted, not lost
                 if dropped > 0 {
                     a.sh.msg(false, tf("sd.dropped", &[&dropped]));
-                }
-                if a.items.len() > 1 {
-                    a.pending = Some(Pending::Multi(a.items.len()));
                 }
             }
             Start::Decrypt(p) => {
@@ -526,7 +521,6 @@ impl EncApp {
         let r = match &p {
             Pending::WeakEncrypt(r) | Pending::WeakRekey(r) => ui::confirm_modal(ctx, "weak", t("dlg.weak_title"), r, t("dlg.weak_use")),
             Pending::Ads(m) => ui::confirm_modal(ctx, "ads", t("dlg.ads_title"), &[m.clone(), t("dlg.ads_body").into()], t("dlg.ads_include")),
-            Pending::Multi(n) => ui::choice_modal(ctx, "multi", t("multi.title"), &[tf("multi.body", &[n])], t("multi.bundle"), t("multi.separate")),
             Pending::Shred(a, lines) => {
                 let passes = *a == ShredAction::Encrypt || self.sh.set.ui.full_rekey;
                 ui::shred_modal(ctx, t("dlg.shred_title"), lines, passes.then_some(&mut self.passes), t("dlg.shred_go"))
@@ -539,7 +533,6 @@ impl EncApp {
             (Pending::WeakRekey(_), true) => self.confirm_shred(ShredAction::Rekey),
             (Pending::Shred(ShredAction::Encrypt, _), true) => self.start_encrypt(),
             (Pending::Shred(ShredAction::Rekey, _), true) => self.start_rekey(),
-            (Pending::Multi(_), b) => self.sh.set.ui.bundle = b,
             (Pending::Ads(_), true) => {
                 self.sh.set.ui.include_streams = true;
                 self.tab = Tab::Encrypt;

@@ -61,7 +61,7 @@ pub const ENC_USAGE: Sections = &[
         &[
             "\u{2022} The installer adds 'Encrypt with Shield', 'Decrypt with Shield' and 'Open in SHIELD' to the Explorer context menu.",
             "\u{2022} On Windows 11 they are under 'Show more options' (Shift+F10).",
-            "\u{2022} With several items selected, 'Encrypt with Shield' gathers them in one window and asks whether to make one container or one per item. Items can be removed from or added to the list.",
+            "\u{2022} Multiple items go into one container by default. Select 'One per item' below the list for separate containers. Shield remembers your choice.",
             "\u{2022} On Linux the same entries appear in Nautilus, Nemo, Dolphin and Thunar and under 'Open with'.",
         ],
     ),

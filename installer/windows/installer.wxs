@@ -156,8 +156,8 @@
     </Component>
 
     <!-- Right-click "encrypt" on files and folders. With several selected items Explorer starts one
-         process per item; Shield gathers them (private spool, one leader) and asks "separately or
-         bundled" once. MultiSelectModel=Player lifts Explorer's 15-item limit.
+         process per item; Shield gathers them (private spool, one leader) into one editable
+         list. MultiSelectModel=Player lifts Explorer's 15-item limit.
          Win10: shown directly. Win11: under "Show more options" (classic menu). -->
     <Component Id="ShellEncrypt" Directory="INSTALLFOLDER" Bitness="always64" Guid="B14657AC-1287-5D56-8858-EEB0FA8885E1">
       <RegistryKey Root="HKCR" Key="*\shell\Shield.Encrypt">

@@ -1,3 +1,19 @@
+SHIELD 3.4.3 tests and checks
+==============================
+2026-12-16 · Windows x64 MSVC / Ubuntu 24.04 x86_64 on WSL 1
+
+cargo test --no-fail-fast --workspace --release --locked
+  Windows 412 passed, 0 failed, 3 ignored by default
+  Linux   415 passed, 0 failed, 2 ignored by default
+Clippy passed without warnings on both platforms. All 47 Nautilus integration cases passed.
+
+- A multi-item file manager selection deduplicates paths and opens with one container and no extra dialog.
+- Two dropped files produce one output by default. Choosing one per item produces two different paths.
+- Temporary profiles verified the one-time reset of the old grouping choice, persistence of new choices and
+  retention of other UI preferences. Tests did not use the user's settings.
+- Two sample files were encrypted together and restored with matching contents. CLI separate mode was also tested.
+- GUI tests simulated input. The totals exclude real installation, removal and live update checks.
+
 SHIELD 3.4.2 tests and review
 ==============================
 2026-12-14 · Windows x64 MSVC / WSL 1 Ubuntu 24.04 x86_64

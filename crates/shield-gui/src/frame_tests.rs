@@ -84,6 +84,34 @@ fn context() -> egui::Context {
 }
 
 #[test]
+fn dropped_files_share_one_output_until_separate_is_selected() {
+    let ctx = context();
+    let file = temp_settings();
+    let dir = file.parent().unwrap();
+    let paths = [dir.join("a.txt"), dir.join("b.txt")];
+    let mut a = EncApp::new(Settings::default(), Start::Default);
+    a.sh.settings_file = file.clone();
+    let mut input = Win::new().input();
+    for path in &paths {
+        input.dropped_files.push(egui::DroppedFile { path: Some(path.clone()), ..Default::default() });
+    }
+    let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+    assert!(a.form_enabled());
+    assert_eq!(a.items, paths);
+    let jobs = a.outputs().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].0, paths);
+    a.sh.set.ui.bundle = false;
+    let jobs = a.outputs().unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert_ne!(jobs[0].1, jobs[1].1);
+    for (job, path) in jobs.iter().zip(paths) {
+        assert_eq!(job.0, [path]);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_drop_during_confirmation_cannot_change_the_selection() {
     let ctx = context();
     let file = temp_settings();

@@ -94,8 +94,6 @@ pub static T: crate::i18n::Table = &[
     ("ent.input_timing", "Timing of key and button input inside Shield's window"),
     ("ent.mouse", "Mouse movement inside Shield's window"),
     ("m.old_shred_note", "After the container is rebuilt, the old data is overwritten the chosen number of times and deleted (key areas always 7 times)."),
-    ("multi.title", "Encrypt several items"),
-    ("multi.body", "{} items are selected. Put them into one container, or make one container per item?"),
     ("multi.bundle", "One container"),
     ("multi.separate", "One per item"),
     ("multi.add_files", "Add files…"),

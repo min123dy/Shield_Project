@@ -758,7 +758,7 @@ pub(crate) const UI_KEYS: &[&str] = &[
     "ui_win_enc",
     "ui_win_mgr",
     "ui_choose_dest",
-    "ui_bundle",
+    "ui_bundle_items",
     "ui_wipe_free_after",
     "ui_include_streams",
     "ui_full_rekey",

@@ -41,7 +41,7 @@ use std::path::PathBuf;
 pub enum Start {
     /// The start screen chosen in Settings.
     Default,
-    /// Encryption window with these items (several: the user is asked "separately or bundled").
+    /// Encryption window with these items. The list offers one container or one per item.
     /// `dropped`: items of a file manager selection that could not be used (shown, review F).
     Encrypt { items: Vec<PathBuf>, dropped: usize },
     Decrypt(Option<PathBuf>),

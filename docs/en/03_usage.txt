@@ -1,10 +1,10 @@
-SHIELD 3.4.2 - Usage and safety notes
+SHIELD 3.4.3 - Usage and safety notes
 ====================================
 
 This file opens again from "Shield user guide" in the Start menu and as "usage.txt" in the install folder
 (Linux: /usr/share/doc/shield). The 'Guide' tab of both windows has the essentials. 한국어: docs\03_사용_방법.txt
 
-Quick start for 3.4.2
+Quick start for 3.4.3
 ---------------------
 - Choose a length and character classes in the generator. Reveal and save the password separately.
   In an interactive terminal run shield generate --length 32 --sets ulds
@@ -21,13 +21,13 @@ Quick start for 3.4.2
 
 0. Installing and upgrading
 ---------------------------
-- Open Shield_v3.4.2_x64.msi and select Just me (normally %LOCALAPPDATA%\Programs\Shield and user PATH)
+- Open Shield_v3.4.3_x64.msi and select Just me (normally %LOCALAPPDATA%\Programs\Shield and user PATH)
   or Everyone (Program Files and system PATH, requires administrator approval). Choose Everyone to upgrade
   older MSIs through 3.4.1. Uninstall before changing scope. Read the notice, tick the box and click Install.
   Use a new terminal for the shield command.
-- Linux: sudo apt install ./shield_v3.4.2_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
-  Without installing: chmod +x Shield_v3.4.2_x86_64.AppImage and run it, or the console-only
-  shield-console_v3.4.2_linux_x64.
+- Linux: sudo apt install ./shield_v3.4.3_amd64.deb (app menu, /usr/bin/shield, file manager entries, .shd type).
+  Without installing: chmod +x Shield_v3.4.3_x86_64.AppImage and run it, or the console-only
+  shield-console_v3.4.3_linux_x64.
 - 3.0 uses the 2.x file format and opens 2.x containers. The 1.x format is not opened.
 - Verify downloads first: gpg --verify <file>.sig <file>, or with an installed Shield
   shield verify <file> <file>.sig --key <key.asc>. Compare the key fingerprint with the one the developer
@@ -48,8 +48,9 @@ Quick start for 3.4.2
 -------------
 1) [Add files...] / [Choose folder...], drag and drop, or select several items in Explorer and right-click
    "Encrypt with Shield". With several items a list is shown: remove an item with [×], add more with [Add files...].
-2) With several items choose "One container" (named after the folder) or "Separately" (one .shd per item).
-   When opened from Explorer with several items, the window asks this first.
+2) "One container" puts multiple items into a single .shd file named after the first item's parent folder by default.
+   Choose "One per item" below the list for separate .shd files. Shield remembers this choice on restart.
+   The first time you upgrade from 3.4.2 or earlier, this option resets to "One container".
 3) Enter the password twice. The strength meter is a rough estimate that knows common patterns.
 4) Keep the recommended PIM (12). Add or generate key files if wanted.
 5) Compression: Auto (recommended) / Fast (Zstandard) / Balanced / Maximum.

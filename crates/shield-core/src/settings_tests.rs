@@ -104,6 +104,23 @@ fn atomic_save_leaves_no_temp_files() {
 // ------------------------------------------------------------------ 3.0.0 §3 / §4
 
 #[test]
+fn multi_item_default_replaces_legacy_flag_and_remembers_new_choices() {
+    assert!(Settings::default().ui.bundle);
+    let p = tmp();
+    std::fs::write(&p, "schema = 2\nui_bundle = false\nui_choose_dest = true\n").unwrap();
+    let base = Settings::load_from(&p);
+    assert!(base.ui.bundle && base.ui.choose_dest && base.load_issues.is_empty());
+    let mut changed = base.clone();
+    changed.ui.bundle = false;
+    let saved = changed.save_merged(&base, &p, None).unwrap();
+    assert!(!Settings::load_from(&p).ui.bundle);
+    changed.ui.bundle = true;
+    changed.save_merged(&saved, &p, None).unwrap();
+    let restored = Settings::load_from(&p);
+    assert!(restored.ui.bundle && restored.ui.choose_dest);
+}
+
+#[test]
 fn ui_prefs_survive_a_restart() {
     let p = tmp();
     let base = Settings::load_from(&p);

@@ -24,7 +24,7 @@ impl EncApp {
     }
 
     /// Where the container(s) go: one path per job (bundled or a single item) or one per item.
-    fn outputs(&mut self) -> Option<Vec<(Vec<PathBuf>, PathBuf)>> {
+    pub(crate) fn outputs(&mut self) -> Option<Vec<(Vec<PathBuf>, PathBuf)>> {
         let items = &self.items;
         let together = items.len() == 1 || self.sh.set.ui.bundle;
         let auto = if items.len() == 1 { default_output(&items[0], self.sh.set.naming) } else { bundle_output(items) };

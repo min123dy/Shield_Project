@@ -1,3 +1,12 @@
+SHIELD 3.4.3 security review · 2026-12-16
+=========================================
+- Grouping is a UI preference that determines how many containers are created. It is separate from the six
+  password-protected encryption defaults. A process running as the same user can change this preference.
+  Check the selected option below the file list before starting a job.
+- Deletion confirmations, container formats, encryption algorithms and key derivation are unchanged.
+- RustSec e6a4960 still reports four advisories and five maintenance warnings. Both cargo audit and cargo deny
+  passed under the existing exceptions. No exceptions were added. The previous review's limitations still apply.
+
 SHIELD 3.4.2 security review · 2026-12-14
 ==========================================
 - The legacy encryption lock flag selects the MAC format only. Authorization checks all six defaults.

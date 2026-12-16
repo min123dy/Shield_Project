@@ -107,7 +107,7 @@ impl Default for UiPrefs {
             win_enc: None,
             win_mgr: None,
             choose_dest: false,
-            bundle: false,
+            bundle: true,
             wipe_free_after: false,
             include_streams: false,
             full_rekey: false,
@@ -139,7 +139,9 @@ impl UiPrefs {
             ("ui_win_enc", pos(self.win_enc)),
             ("ui_win_mgr", pos(self.win_mgr)),
             ("ui_choose_dest", b(self.choose_dest)),
-            ("ui_bundle", b(self.bundle)),
+            // Older versions wrote ui_bundle=false even if the user never chose
+            // separate outputs. Start with one container and remember new choices.
+            ("ui_bundle_items", b(self.bundle)),
             ("ui_wipe_free_after", b(self.wipe_free_after)),
             ("ui_include_streams", b(self.include_streams)),
             ("ui_full_rekey", b(self.full_rekey)),
@@ -180,7 +182,7 @@ impl UiPrefs {
             "ui_win_enc" => set_pos(&mut self.win_enc),
             "ui_win_mgr" => set_pos(&mut self.win_mgr),
             "ui_choose_dest" => set_b(&mut self.choose_dest),
-            "ui_bundle" => set_b(&mut self.bundle),
+            "ui_bundle_items" => set_b(&mut self.bundle),
             "ui_wipe_free_after" => set_b(&mut self.wipe_free_after),
             "ui_include_streams" => set_b(&mut self.include_streams),
             "ui_full_rekey" => set_b(&mut self.full_rekey),
